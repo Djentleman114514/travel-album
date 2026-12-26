@@ -2,6 +2,7 @@
 export const books = [
   {
     id: "after-the-lights",
+    order: 1,
     title: "Japan",
     slug: "japan",
     zh: "日本",
@@ -18,6 +19,7 @@ export const books = [
   },
   {
     id: "between-facades",
+    order: 2,
     title: "Singapore",
     slug: "singapore",
     zh: "新加坡",
@@ -50,4 +52,12 @@ export function bookUrl(id) {
 export function selectedBook(search) {
   const id = new URLSearchParams(search).get("book");
   return books.find((book) => book.id === id) ?? null;
+}
+
+export function sortJourneys(items) {
+  return items
+    .filter((book) => book.slug)
+    .map((book, index) => ({ book, index }))
+    .sort((a, b) => (a.book.order ?? Number.MAX_SAFE_INTEGER) - (b.book.order ?? Number.MAX_SAFE_INTEGER) || a.index - b.index)
+    .map(({ book }) => book);
 }

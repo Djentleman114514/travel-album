@@ -1,11 +1,25 @@
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
 import sharp from "sharp";
-import { books } from "../homepage/books.js";
+import { books, sortJourneys } from "../homepage/books.js";
 import { books as editions } from "../japan/src/books.js";
 
-function fonts(root, site) {
+const hashBytes = buffer => createHash("sha256").update(buffer).digest("hex").slice(0, 8);
+
+function writeHashedArt(site, stem, buffer) {
+  const file = `${stem}.${hashBytes(buffer)}.webp`;
+  writeFileSync(join(site, "art", file), buffer);
+  return "/art/" + file;
+}
+
+function versionExisting(site, publicPath) {
+  const bytes = readFileSync(join(site, publicPath.replace(/^\//, "")));
+  return `${publicPath}?v=${hashBytes(bytes)}`;
+}
+
+export function fonts(root, site) {
   const target = join(site, "quiet/fonts");
   mkdirSync(join(target, "files"), { recursive: true });
   for (const [family, styles] of [
@@ -14,9 +28,17 @@ function fonts(root, site) {
     ["noto-serif-sc", ["600"]],
   ]) {
     const source = join(root, "node_modules/@fontsource", family);
-    const css = styles.map(style => readFileSync(join(source, style + ".css"), "utf8")).join("\n");
+    let css = styles.map(style => readFileSync(join(source, style + ".css"), "utf8")).join("\n");
+    const rewritten = new Map();
     for (const [, file] of css.matchAll(/url\(\.\/(files\/[^)]+)\)/g)) {
-      copyFileSync(join(source, file), join(target, file));
+      if (rewritten.has(file)) continue;
+      const bytes = readFileSync(join(source, file));
+      const hashed = file.replace(/(\.[^.]+)$/, `.${hashBytes(bytes)}$1`);
+      writeFileSync(join(target, hashed), bytes);
+      rewritten.set(file, hashed);
+    }
+    for (const [orig, hashed] of rewritten) {
+      css = css.replaceAll(`url(./${orig})`, `url(./${hashed})`);
     }
     writeFileSync(join(target, family + ".css"), css);
     copyFileSync(join(source, "LICENSE"), join(target, family + "-LICENSE.txt"));
@@ -26,28 +48,99 @@ function fonts(root, site) {
 // Use the reader manifests exclusively. Unreferenced drafts may share a filename stem.
 async function pagesFor(book, edition, site) {
   const base = "/" + dirname(book.reader);
-  const pages = [{ title: "封面", src: "/" + book.cover }];
+  const pages = [{ title: "封面", src: versionExisting(site, "/" + book.cover) }];
   if (book.slug === "japan") {
     for (const { id, artwork, title } of edition.chapters) {
-      pages.push({ id, title, src: base + "/" + (artwork || "assets/spreads/" + id + ".png") });
+      const rel = artwork || "assets/spreads/" + id + ".png";
+      if (rel.endsWith(".png")) {
+        const buffer = await sharp(join(site, base, rel))
+          .webp({ quality: 90, effort: 6 })
+          .toBuffer();
+        pages.push({ id, title, src: writeHashedArt(site, "japan-" + id, buffer) });
+      } else {
+        pages.push({ id, title, src: versionExisting(site, base + "/" + rel) });
+      }
     }
-    pages.push({ title: "封底", src: base + "/" + edition.pages.at(-1) });
+    pages.push({ title: "封底", src: versionExisting(site, base + "/" + edition.pages.at(-1)) });
   } else {
+    const input = file => join(site, base, "assets/pages", file);
     for (const { id, title, left, right } of edition.spreads) {
-      const src = "/art/" + id + ".webp";
-      const input = file => join(site, base, "assets/pages", file);
-      await sharp({ create: { width: 1536, height: 1024, channels: 3, background: "#000" } })
+      const buffer = await sharp({ create: { width: 1536, height: 1024, channels: 3, background: "#000" } })
         .composite([{ input: input(left.file), left: 0, top: 0 }, { input: input(right.file), left: 768, top: 0 }])
-        .webp({ lossless: true, effort: 2 }).toFile(join(site, src));
-      pages.push({ id, title, src });
+        .webp({ quality: 90, effort: 6 })
+        .toBuffer();
+      pages.push({ id, title, src: writeHashedArt(site, id, buffer) });
     }
-    pages.push({ title: "封底", src: base + "/assets/pages/" + edition.backCover.file });
+    pages.push({ title: "封底", src: versionExisting(site, base + "/assets/pages/" + edition.backCover.file) });
   }
-  for (const [i, page] of pages.entries()) {
-    page.thumb = "/art/" + book.slug + "-" + i + ".webp";
-    await sharp(join(site, page.src)).resize({ height: 360 }).webp({ quality: 83 }).toFile(join(site, page.thumb));
-  }
+
+  await Promise.all(pages.map(async (page, i) => {
+    const sourcePath = join(site, page.src.split("?")[0]);
+    const [mobileBuffer, thumbBuffer] = await Promise.all([
+      sharp(sourcePath).resize({ height: 640 }).webp({ quality: 88, effort: 6 }).toBuffer(),
+      sharp(sourcePath).resize({ height: 360 }).webp({ quality: 83, effort: 4 }).toBuffer(),
+    ]);
+    page.mobile = writeHashedArt(site, `${book.slug}-${i}-m`, mobileBuffer);
+    page.thumb = writeHashedArt(site, `${book.slug}-${i}-t`, thumbBuffer);
+  }));
   return pages;
+}
+
+// Compute hashes bottom-up from leaf modules to entry HTML so nested edits invalidate every ancestor.
+export function versionQuietBundle(site, routes) {
+  const quietDir = join(site, "quiet");
+  const jsFiles = new Set(readdirSync(quietDir).filter(name => name.endsWith(".js")));
+  const cssHashes = new Map();
+  for (const name of readdirSync(quietDir)) {
+    if (name.endsWith(".css")) {
+      cssHashes.set(name, hashBytes(readFileSync(join(quietDir, name))));
+    }
+  }
+
+  const jsHashes = new Map();
+  const visiting = new Set();
+  const importPattern = /from\s+"\.\/([^"?]+\.js)(?:\?v=[0-9a-f]+)?"/g;
+
+  function finalizeJs(name) {
+    if (jsHashes.has(name)) return jsHashes.get(name);
+    if (visiting.has(name)) throw new Error("Circular module dependency in quiet/: " + name);
+    visiting.add(name);
+    const file = join(quietDir, name);
+    const source = readFileSync(file, "utf8");
+    for (const [, dep] of source.matchAll(importPattern)) {
+      if (jsFiles.has(dep)) finalizeJs(dep);
+    }
+    const updated = source.replace(importPattern, (match, dep) =>
+      jsHashes.has(dep) ? `from "./${dep}?v=${jsHashes.get(dep)}"` : match);
+    if (updated !== source) writeFileSync(file, updated);
+    const finalHash = hashBytes(Buffer.from(updated, "utf8"));
+    visiting.delete(name);
+    jsHashes.set(name, finalHash);
+    return finalHash;
+  }
+
+  for (const name of jsFiles) finalizeJs(name);
+
+  const fontHashes = new Map();
+  for (const name of readdirSync(join(quietDir, "fonts"))) {
+    if (name.endsWith(".css")) {
+      fontHashes.set(name, hashBytes(readFileSync(join(quietDir, "fonts", name))));
+    }
+  }
+
+  const html = readFileSync(join(site, "index.html"), "utf8")
+    .replace(/\/quiet\/([a-z-]+\.(?:css|js))(?:\?v=[0-9a-f]+)?/g, (match, name) => {
+      const h = jsHashes.get(name) || cssHashes.get(name);
+      return h ? `/quiet/${name}?v=${h}` : match;
+    })
+    .replace(/\/quiet\/fonts\/([a-z-]+\.css)(?:\?v=[0-9a-f]+)?/g, (match, name) =>
+      fontHashes.has(name) ? `/quiet/fonts/${name}?v=${fontHashes.get(name)}` : match);
+
+  writeFileSync(join(site, "index.html"), html);
+  for (const route of routes) {
+    mkdirSync(join(site, route), { recursive: true });
+    writeFileSync(join(site, route, "index.html"), html);
+  }
 }
 
 export async function buildJourneys(root, site) {
@@ -58,7 +151,7 @@ export async function buildJourneys(root, site) {
   const data = { japan: editions[0], singapore: context.window.PHOTOBOOK };
   const albums = [];
   const routes = ["about", "journeys"];
-  for (const book of books.filter(book => book.slug)) {
+  for (const book of sortJourneys(books)) {
     const edition = data[book.slug];
     const pages = await pagesFor(book, edition, site);
     const feature = pages.findIndex(page => page.id === book.feature);
@@ -68,8 +161,5 @@ export async function buildJourneys(root, site) {
     routes.push(path, path + "view");
   }
   writeFileSync(join(site, "quiet/catalog.js"), "export const albums = " + JSON.stringify(albums) + ";\n");
-  for (const route of routes) {
-    mkdirSync(join(site, route), { recursive: true });
-    copyFileSync(join(site, "index.html"), join(site, route, "index.html"));
-  }
+  versionQuietBundle(site, routes);
 }

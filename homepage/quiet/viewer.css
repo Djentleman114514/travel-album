@@ -7,10 +7,18 @@
   transition: grid-template-columns .5s var(--ease);
 }
 .glow {
-  position: absolute; inset: -10%; z-index: -2;
-  background: center / cover; filter: blur(60px) brightness(.54);
-  transition: background-image .65s;
+  position: absolute; inset: 0; z-index: -2; overflow: hidden; pointer-events: none;
 }
+.glow > div {
+  position: absolute; inset: 35%;
+  background: center / cover no-repeat;
+  filter: blur(18px) brightness(.54);
+  transform: scale(4) translateZ(0);
+  opacity: 0;
+  transition: opacity .55s ease;
+  will-change: opacity;
+}
+.glow > div.active { opacity: 1; }
 .panel, .rail {
   height: 100dvh; background: rgb(11 11 10 / .46); min-width: 0; z-index: 3;
   display: flex; flex-direction: column; justify-content: space-between;
@@ -54,8 +62,7 @@
 .canvas, .frame { position: absolute; inset: 0; overflow: hidden; }
 .canvas { touch-action: none; user-select: none; cursor: pointer; container-type: size; }
 .canvas.zoomed { cursor: grab; }
-.frame { display: grid; place-items: center; }
-.frame:last-child { view-transition-name: art; }
+.frame { display: grid; place-items: center; will-change: transform, opacity; }
 .frame img {
   position: absolute; width: min(100cqw, 150cqh); height: min(66.666667cqw, 100cqh);
   object-fit: contain; pointer-events: none; -webkit-user-drag: none;
@@ -63,8 +70,8 @@
 .single img { width: min(100cqw, 75cqh); height: min(133.333333cqw, 100cqh); }
 .placeholder { filter: blur(12px); }
 .full, .loaded .placeholder { opacity: 0; }
-.full { transition: opacity .3s; }
-.loaded .placeholder { transition: opacity .1s .3s; }
+.full { transition: opacity .28s; }
+.loaded .placeholder { transition: opacity .1s .28s; }
 .loaded .full { opacity: 1; }
 .frame button { z-index: 1; padding: 12px 22px; background: #111b; }
 .handoff { background: center / cover; text-align: center; }
@@ -79,7 +86,7 @@
 .status button { display: none; pointer-events: auto; }
 .progress { position: relative; height: 30px; display: grid; align-items: center; pointer-events: auto; }
 .track { height: 3px; background: #ffffff55; }
-.track i { display: block; height: 100%; background: var(--accent); transition: width .35s; }
+.track i { display: block; height: 100%; background: var(--accent); transition: width .22s; }
 .segments { mask: linear-gradient(90deg, black calc(100% - 4px),transparent 0) 0 0 / calc(100% / var(--count)) 100%; }
 .ticks::after { content: ""; display: block; height: 5px; margin-top: -4px; background: linear-gradient(90deg,#fff8 1px, transparent 1px) 0 0 / calc(100% / var(--count)) 100%; }
 .progress input { position: absolute; inset: 0; cursor: pointer; width: 100%; height: 100%; margin: 0; opacity: 0; }
@@ -87,6 +94,7 @@
 .preview { display: none; width: 156px; position: absolute; bottom: 100%; translate: -50% 0; background: var(--bg); text-align: center; pointer-events: none; }
 .preview img { width: 100%; }
 @media (hover:hover) { .progress:hover .preview:has(img[src]) { display: block; } }
+.progress:has(input:active) .preview:has(img[src]) { display: block; }
 .idle .hud:not(:has(:focus-visible)), .idle .mobile-bar, .ending .hud, #app:has(.zoomed) :is(.hud,.mobile-bar) { opacity: 0; visibility: hidden; }
 .sheet { position: fixed; inset: 0; margin: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; background: #0b0b0af5; color: inherit; padding: 0 var(--gutter) 8vh; border: none; }
 .sheet-head { position: sticky; top: 0; background: var(--bg); z-index: 1; justify-content: space-between; padding: 22px 0; margin-bottom: 22px; }

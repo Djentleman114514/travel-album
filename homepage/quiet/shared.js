@@ -1,11 +1,102 @@
 export const pad = n => String(n).padStart(2, "0");
 export const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+export const compactMedia = matchMedia("(max-width: 700px) and (pointer: coarse), (max-height: 540px) and (pointer: coarse)");
+export const isMobileMedia = () => compactMedia.matches;
+export const mediaSrc = page => (page && ((compactMedia.matches && page.mobile) || page.src)) || "";
 export const app = document.querySelector("#app");
 export const $ = selector => document.querySelector(selector);
 export const volume = book => "Vol. " + pad(book.number);
 export const arrow = (direction = "right") => `<svg class="arrow ${direction}" width="30" height="16" viewBox="0 0 30 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M0 8h29m-7-7 7 7-7 7"/></svg>`;
 export const gridIcon = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1 1h6v6H1zM11 1h6v6h-6zM1 11h6v6H1zM11 11h6v6h-6z"/></svg>';
 export const expandIcon = '<svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1 7V1h6m6 0h6v6m0 6v6h-6m-6 0H1v-6"/></svg>';
+
+// Bounded LRU pre-decode pool: caps mobile decoded bitmap memory while keeping neighbor turns instant.
+const decodePool = new Map();
+const poolCapacity = () => (compactMedia.matches ? 5 : 10);
+
+function releaseEntry(entry) {
+  if (entry?.img && !entry.img.isConnected) {
+    entry.img.onload = null;
+    entry.img.onerror = null;
+    entry.img.removeAttribute("src");
+    entry.img.src = "";
+  }
+}
+
+export function trimDecodePool(limit = poolCapacity()) {
+  for (const [key, entry] of decodePool) {
+    if (decodePool.size <= limit) break;
+    decodePool.delete(key);
+    releaseEntry(entry);
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && compactMedia.matches) trimDecodePool(2);
+});
+compactMedia.addEventListener("change", () => trimDecodePool());
+
+export function isDecoded(url) {
+  if (!url) return false;
+  const entry = decodePool.get(url);
+  if (!entry?.ready) return false;
+  decodePool.delete(url);
+  decodePool.set(url, entry);
+  return true;
+}
+
+export function getDecodedClone(url) {
+  if (!isDecoded(url)) return null;
+  const entry = decodePool.get(url);
+  if (!entry?.img?.naturalWidth) return null;
+  const clone = entry.img.cloneNode(false);
+  clone.removeAttribute("fetchpriority");
+  return clone;
+}
+
+export function predecode(url, priority = "") {
+  if (!url) return Promise.resolve(null);
+  if (decodePool.has(url)) {
+    const existing = decodePool.get(url);
+    decodePool.delete(url);
+    decodePool.set(url, existing);
+    if (priority === "high" && !existing.ready) existing.img.fetchPriority = "high";
+    return existing.promise;
+  }
+  const img = new Image();
+  img.decoding = "async";
+  if (priority === "high" || priority === "low") img.fetchPriority = priority;
+  const entry = { url, img, ready: false, promise: null };
+  entry.promise = new Promise(resolve => {
+    const finish = () => {
+      entry.ready = true;
+      resolve(entry);
+    };
+    const fail = () => {
+      decodePool.delete(url);
+      releaseEntry(entry);
+      resolve(null);
+    };
+    img.src = url;
+    if (typeof img.decode === "function") {
+      img.decode().then(finish, () => {
+        if (img.complete && img.naturalWidth > 0) finish();
+        else {
+          img.onload = () => (typeof img.decode === "function" ? img.decode().then(finish, finish) : finish());
+          img.onerror = fail;
+        }
+      });
+    } else if (img.complete && img.naturalWidth > 0) {
+      finish();
+    } else {
+      img.onload = finish;
+      img.onerror = fail;
+    }
+  });
+  decodePool.set(url, entry);
+  trimDecodePool();
+  return entry.promise;
+}
 
 export function saved(book) {
   try {
@@ -21,7 +112,7 @@ export function contents(book, modal = false) {
     const item = modal ? "button" : "a";
     const target = modal ? `data-to="${n}"` : `id="spread-${n}" href="${book.path}view/#${n}"`;
     return `<${item} class="tile" ${target}>
-      <span><img width="540" height="360" src="${thumb}" alt="" loading="lazy"></span>
+      <span><img width="540" height="360" src="${thumb}" alt="" loading="lazy" decoding="async"></span>
       <span><small>${pad(n)}</small><em>${title}</em></span>
     </${item}>`;
   }).join("")}</div>`;

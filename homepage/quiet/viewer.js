@@ -1,9 +1,18 @@
-import { $, app, arrow, contents, expandIcon, gridIcon, pad, reduced, saved, volume } from "./shared.js";
+import {
+  $, app, arrow, compactMedia, contents, expandIcon, getDecodedClone,
+  gridIcon, isMobileMedia, mediaSrc, pad, predecode, reduced, saved, volume,
+} from "./shared.js";
 import { gestures } from "./gestures.js";
 
-export function viewer(book, next) {
+const normalizePath = pathname => {
+  const stripped = pathname.replace(/index\.html$/, "");
+  return stripped.endsWith("/") ? stripped : stripped + "/";
+};
+
+export function viewer(book, next, { signal, navigate = url => location.assign(url) } = {}) {
   const count = book.count;
   const back = count + 1;
+  const viewerPath = book.path + "view/";
   const record = saved(book);
   const seen = new Set(record.seen);
   const nextPath = next?.path || "/";
@@ -16,7 +25,7 @@ export function viewer(book, next) {
   const menu = '<button class="menu" aria-label="打开侧栏 (I)">☰</button>';
   document.title = book.title + " · " + book.subtitle;
   document.body.classList.add("reading");
-  app.innerHTML = `<div class="glow"></div>
+  app.innerHTML = `<div class="glow" aria-hidden="true"><div></div><div></div></div>
     <div class="rail">${indexLink}<span>${book.title}</span>${menu}</div>
     <aside class="panel">
       <div class="tools">${indexLink}${gallery}${expand}<button class="close" aria-label="关闭侧栏">×</button></div>
@@ -49,41 +58,63 @@ export function viewer(book, next) {
   const canvas = $(".canvas");
   const sheet = $(".sheet");
   const slider = $(".progress input");
+  const glowLayers = [...app.querySelectorAll(".glow > div")];
+  const isActiveView = () => !signal?.aborted && canvas.isConnected;
+  let glowSlot = 0;
+  let currentGlow = "";
   let page;
   let lastTurn = 0;
+  let lastDirection = 1;
   let idle;
-  let preloads = [];
+  let scrubTimer;
+  let preloadToken = 0;
   const max = next ? back + 1 : back;
+  const listenOpts = signal ? { signal } : undefined;
   const readHash = () => /^#\d+$/.test(location.hash) ? Math.min(back, Number(location.hash.slice(1))) : 0;
   const inDrawer = () => app.classList.contains("drawer");
   const inFocus = () => app.classList.contains("immersive");
   const returnUrl = () => book.path + (page > 0 && page < back ? "#spread-" + page : "#contents");
 
+  signal?.addEventListener("abort", () => {
+    preloadToken++;
+    clearTimeout(idle);
+    clearTimeout(scrubTimer);
+    if (sheet.open) sheet.close();
+    document.body.classList.remove("reading");
+    delete app.dataset.viewerPage;
+    app.className = "";
+  });
+
   function wake() {
+    if (!isActiveView()) return;
     app.classList.remove("idle");
     clearTimeout(idle);
     idle = setTimeout(() => {
+      if (!isActiveView()) return;
       app.classList.add("idle");
       app.classList.remove("controls");
     }, 3000);
   }
 
   function closeOverlays() {
-    sheet.close();
+    if (!isActiveView()) return;
+    if (sheet.open) sheet.close();
     app.classList.remove("drawer");
-    $(".stage").removeAttribute("inert");
+    stage.removeAttribute("inert");
     wake();
   }
 
   function toggleMenu() {
+    if (!isActiveView()) return;
     if (inDrawer()) return closeOverlays();
     if (!inFocus() && $(".panel").offsetWidth && getComputedStyle($(".panel")).position !== "absolute") return toggleGrid();
     app.classList.add("drawer");
-    $(".stage").inert = true;
+    stage.inert = true;
     $(".panel .close").focus({ preventScroll: true });
   }
 
   function toggleGrid() {
+    if (!isActiveView()) return;
     if (sheet.open) return sheet.close();
     closeOverlays();
     if (!sheet.querySelector(".tiles")) sheet.insertAdjacentHTML("beforeend", contents(book, true));
@@ -95,19 +126,35 @@ export function viewer(book, next) {
   }
 
   function immersive() {
+    if (!isActiveView()) return;
     closeOverlays();
     app.classList.toggle("immersive");
     for (const button of app.querySelectorAll(".expand")) button.setAttribute("aria-pressed", inFocus());
     wake();
   }
 
+  function updateGlow(url) {
+    if (!isActiveView() || !url || url === currentGlow) return;
+    currentGlow = url;
+    glowSlot = 1 - glowSlot;
+    glowLayers[glowSlot].style.backgroundImage = `url("${url}")`;
+    glowLayers[glowSlot].classList.add("active");
+    glowLayers[1 - glowSlot].classList.remove("active");
+  }
+
   function renderInfo(item) {
+    if (!isActiveView()) return;
     const printed = page > 0 && page <= count;
     const label = printed ? pad(page) : "";
-    $(".current").innerHTML = `<span>${label}</span><em>${item.title}</em>`;
-    $(".status span").textContent = printed ? label + " / " + count : item.title;
-    $(".status em").textContent = printed ? item.title : "";
-    $(".track i").style.width = Math.min(100, 100 * page / count) + "%";
+    const currentEl = $(".current");
+    const statusSpan = $(".status span");
+    const statusEm = $(".status em");
+    const trackFill = $(".track i");
+    if (!currentEl || !statusSpan || !statusEm || !trackFill) return;
+    currentEl.innerHTML = `<span>${label}</span><em>${item.title}</em>`;
+    statusSpan.textContent = printed ? label + " / " + count : item.title;
+    statusEm.textContent = printed ? item.title : "";
+    trackFill.style.width = Math.min(100, 100 * page / count) + "%";
     slider.value = Math.max(1, Math.min(page, count));
     slider.setAttribute("aria-valuetext", item.title);
     for (const link of app.querySelectorAll(".return")) link.href = returnUrl();
@@ -122,98 +169,186 @@ export function viewer(book, next) {
     const frame = document.createElement("div");
     frame.className = "frame";
     if (!item) {
+      const handoffImg = mediaSrc(next.pages[next.feature]);
       frame.classList.add("handoff");
-      frame.style.backgroundImage = `linear-gradient(#08080888,#08080888),url("${next.featureImage}")`;
+      frame.style.backgroundImage = `linear-gradient(#08080888,#08080888),url("${handoffImg}")`;
       frame.innerHTML = `<a href="${next.path}view/"><small>Next journey</small>
         <strong>${destination} ${arrow()}</strong>继续翻页进入</a>`;
-      return frame;
+      return { frame, ready: Promise.resolve() };
     }
     if (!item.id) frame.classList.add("single");
+    const targetUrl = mediaSrc(item);
+    frame.dataset.activeSrc = targetUrl;
+    frame.dataset.fullSrc = item.src;
+
+    const cached = getDecodedClone(targetUrl);
+    if (cached) {
+      cached.alt = item.title;
+      cached.className = "full";
+      frame.classList.add("loaded");
+      if (targetUrl === item.src) frame.dataset.upgraded = "1";
+      frame.append(cached);
+      return { frame, ready: Promise.resolve() };
+    }
+
     const preview = new Image();
     preview.alt = "";
+    preview.decoding = "async";
     preview.src = item.thumb;
     preview.className = "placeholder";
+
     const image = new Image();
     image.alt = item.title;
+    image.decoding = "async";
     image.className = "full";
-    image.onload = () => frame.classList.add("loaded");
-    image.onerror = () => {
-      const retry = document.createElement("button");
-      retry.textContent = "重新加载";
-      retry.onclick = () => { retry.remove(); image.src = item.src; };
-      frame.append(retry);
-    };
     image.fetchPriority = "high";
-    image.src = item.src;
+    if (targetUrl === item.src) frame.dataset.upgraded = "1";
+
+    const loadCurrent = () => new Promise(resolve => {
+      frame.querySelector(".retry")?.remove();
+      image.src = targetUrl;
+      predecode(targetUrl, "high").then(entry => {
+        if (!frame.isConnected) return resolve();
+        if (entry?.ready || (image.complete && image.naturalWidth > 0)) {
+          frame.classList.add("loaded");
+          resolve();
+        } else {
+          const retry = document.createElement("button");
+          retry.className = "retry";
+          retry.textContent = "重新加载";
+          retry.onclick = () => loadCurrent();
+          frame.append(retry);
+          resolve();
+        }
+      });
+    });
+
     frame.append(preview, image);
-    return frame;
+    return { frame, ready: loadCurrent() };
   }
 
-  function draw(n, quick = false) {
-    if (n === page || n < 0 || n > max) return;
+  function upgradeZoomedFrame() {
+    if (!isActiveView()) return;
+    const item = book.pages[page];
+    const frame = canvas.lastElementChild;
+    if (!item || !frame || frame.dataset.upgraded === "1") return;
+    const img = frame.querySelector(".full");
+    if (!img) return;
+    frame.dataset.upgraded = "1";
+    predecode(item.src, "high").then(entry => {
+      if (entry?.ready && isActiveView() && frame.isConnected) img.src = item.src;
+      else frame.dataset.upgraded = "";
+    });
+  }
+
+  async function schedulePreloads(n, dir, currentReady) {
+    const token = ++preloadToken;
+    await currentReady;
+    if (token !== preloadToken || !isActiveView()) return;
+
+    const indices = isMobileMedia()
+      ? (dir >= 0 ? [n + 1, n + 2, n - 1] : [n - 1, n - 2, n + 1])
+      : (dir >= 0 ? [n + 1, n + 2, n - 1, n + 3, n + 4, n - 2] : [n - 1, n - 2, n + 1, n - 3, n - 4, n + 2]);
+
+    const tasks = [];
+    for (const idx of indices) {
+      if (!book.pages[idx]) continue;
+      tasks.push({
+        url: mediaSrc(book.pages[idx]),
+        priority: idx === n + dir ? "" : "low",
+      });
+    }
+    if (n >= count - 1 && next) {
+      tasks.push({ url: mediaSrc(next.pages[0]), priority: "low" });
+      if (!isMobileMedia()) tasks.push({ url: mediaSrc(next.pages[next.feature]), priority: "low" });
+    }
+
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < tasks.length) {
+        if (token !== preloadToken || !isActiveView()) return;
+        const job = tasks[cursor++];
+        await predecode(job.url, job.priority);
+      }
+    };
+    await Promise.all([worker(), worker()]);
+  }
+
+  function draw(n, quick = false, directionHint = 0) {
+    if (!isActiveView() || n === page || n < 0 || n > max) return;
+    clearTimeout(scrubTimer);
     const previous = page;
+    const dir = directionHint || (previous === undefined || n > previous ? 1 : -1);
+    lastDirection = dir;
     page = n;
+    app.dataset.viewerPage = String(n);
     const item = book.pages[n];
     const old = canvas.lastElementChild;
-    const frame = artwork(item);
+    const { frame, ready } = artwork(item);
     const now = performance.now();
-    const duration = reduced.matches ? 200 : quick || now - lastTurn < 740 ? 380 : 750;
+    const duration = reduced.matches ? 200 : quick || now - lastTurn < 740 ? 360 : 680;
     lastTurn = now;
     closeOverlays();
     touch.reset();
     app.classList.remove("controls");
     app.classList.toggle("ending", !item);
-    $(".glow").style.backgroundImage = `url("${item?.thumb || next.featureImage}")`;
+    updateGlow(item?.thumb || next?.pages[next.feature]?.thumb);
     canvas.replaceChildren(frame);
     if (old) {
       old.getAnimations().forEach(animation => animation.cancel());
       canvas.prepend(old);
-      const dir = page > previous ? 1 : -1;
       const options = { duration, easing: "cubic-bezier(.65,0,.35,1)", fill: "both" };
-      const outgoing = old.animate(reduced.matches ? [{ opacity: 1 }, { opacity: 0 }] :
-        [{ transform: "none" }, { transform: `translateX(${-dir * 30}%)`, filter: "brightness(.4)" }], options);
+      const outgoing = old.animate(reduced.matches
+        ? [{ opacity: 1 }, { opacity: 0 }]
+        : [{ transform: "translate3d(0,0,0)", opacity: 1 }, { transform: `translate3d(${-dir * 28}%,0,0)`, opacity: .34 }],
+      options);
       outgoing.onfinish = () => old.remove();
-      frame.animate(reduced.matches ? [{ opacity: 0 }, { opacity: 1 }] :
-        [{ transform: `translateX(${dir * 100}%)` }, { transform: "none" }], options);
+      frame.animate(reduced.matches
+        ? [{ opacity: 0 }, { opacity: 1 }]
+        : [{ transform: `translate3d(${dir * 100}%,0,0)` }, { transform: "translate3d(0,0,0)" }],
+      options);
     }
     if (!item) {
-      $(".current").innerHTML = "<em>下一段旅程</em>";
+      const currentEl = $(".current");
+      if (currentEl) currentEl.innerHTML = "<em>下一段旅程</em>";
       $(".covers [aria-current=page]")?.removeAttribute("aria-current");
-    } else {
+    } else if (isActiveView()) {
       if (n > 0 && n <= count) seen.add(n);
       if (n > 0) {
         try {
           localStorage.setItem(book.slug + "-reading", JSON.stringify({ position: n, seen: [...seen] }));
         } catch {}
       }
-      history.replaceState(null, "", n ? "#" + n : location.pathname);
+      if (normalizePath(location.pathname) === viewerPath) {
+        history.replaceState(history.state, "", n ? "#" + n : viewerPath);
+      }
       renderInfo(item);
     }
-    preloads = preloads.filter(img => Math.abs(img.index - n) <= 2);
-    for (const index of [n + 1, n - 1, n + 2, n - 2]) {
-      if (!book.pages[index] || preloads.some(img => img.index === index)) continue;
-      const img = new Image();
-      img.index = index;
-      img.fetchPriority = "low";
-      img.src = book.pages[index].src;
-      preloads.push(img);
-    }
+    schedulePreloads(n, lastDirection, ready);
   }
 
   function step(direction, quick) {
+    if (!isActiveView()) return;
     if (direction > 0 && page === max) {
-      location.assign(next ? next.path + "view/" : "/");
-    } else draw(page + direction, quick);
+      navigate(next ? next.path + "view/" : "/");
+    } else {
+      draw(page + direction, quick, direction);
+    }
   }
 
   const touch = gestures(canvas, {
-    step, wake, immersive, exit: () => location.assign(returnUrl()),
+    step, wake, immersive,
+    onZoom: upgradeZoomedFrame,
+    exit: () => { if (isActiveView()) navigate(returnUrl()); },
     toggle: () => {
+      if (!isActiveView()) return;
       wake();
       app.classList.toggle("controls");
     },
-  });
+  }, signal);
+
   app.addEventListener("click", event => {
+    if (!isActiveView()) return;
     const button = event.target.closest("button");
     if (inDrawer() && !event.target.closest(".panel")) {
       event.preventDefault();
@@ -227,16 +362,17 @@ export function viewer(book, next) {
     else if (button.matches(".grid-open")) toggleGrid();
     else if (button.matches(".menu")) toggleMenu();
     else if (button.matches(".expand")) immersive();
-  });
+  }, listenOpts);
+
   addEventListener("keydown", event => {
-    if (event.altKey || event.metaKey || event.ctrlKey) return;
+    if (!isActiveView() || event.altKey || event.metaKey || event.ctrlKey) return;
     const key = event.key.toLowerCase();
     if (key === "escape") {
       event.preventDefault();
       if (sheet.open || inDrawer()) closeOverlays();
       else if (touch.zoomed()) touch.reset();
       else if (inFocus()) immersive();
-      else location.assign(returnUrl());
+      else navigate(returnUrl());
       return;
     }
     if (inDrawer() && key === "i") return closeOverlays();
@@ -248,22 +384,59 @@ export function viewer(book, next) {
     if (key === "arrowright" || key === "arrowleft") {
       event.preventDefault();
       const forward = key === "arrowright";
-      if (!event.repeat || ((!forward || page < back) && performance.now() - lastTurn > 290)) {
+      if (!event.repeat || ((!forward || page < back) && performance.now() - lastTurn > 260)) {
         step(forward ? 1 : -1, event.repeat);
       }
     }
-  });
-  addEventListener("hashchange", () => draw(readHash()));
-  addEventListener("pointermove", wake, { passive: true });
-  slider.oninput = () => draw(Number(slider.value), true);
+  }, listenOpts);
+
+  addEventListener("hashchange", () => {
+    if (isActiveView() && normalizePath(location.pathname) === viewerPath) draw(readHash());
+  }, listenOpts);
+  addEventListener("pointermove", wake, { passive: true, ...listenOpts });
+  compactMedia.addEventListener("change", () => {
+    if (isActiveView() && !isMobileMedia()) upgradeZoomedFrame();
+  }, listenOpts);
+
+  function showSliderPreview(n, fraction) {
+    if (!isActiveView()) return;
+    const item = book.pages[n];
+    const previewEl = $(".preview");
+    if (!item || !previewEl) return;
+    previewEl.querySelector("img").src = item.thumb;
+    previewEl.querySelector("small").textContent = pad(n);
+    previewEl.style.left = `clamp(78px, ${fraction * 100}%, 100% - 78px)`;
+  }
+
+  // Debounce full spread rendering while scrubbing so rapid drags never flood image requests.
+  slider.oninput = () => {
+    if (!isActiveView()) return;
+    wake();
+    const target = Number(slider.value);
+    const item = book.pages[target];
+    if (item) {
+      $(".status span").textContent = pad(target) + " / " + count;
+      $(".status em").textContent = item.title;
+      $(".track i").style.width = Math.min(100, 100 * target / count) + "%";
+      showSliderPreview(target, count > 1 ? (target - 1) / (count - 1) : 0);
+    }
+    clearTimeout(scrubTimer);
+    scrubTimer = setTimeout(() => {
+      if (isActiveView()) draw(target, true);
+    }, 110);
+  };
+  slider.onchange = () => {
+    if (!isActiveView()) return;
+    clearTimeout(scrubTimer);
+    draw(Number(slider.value), true);
+  };
   slider.onpointermove = event => {
-    if (event.pointerType === "touch") return;
+    if (!isActiveView() || event.pointerType === "touch") return;
     const bounds = slider.getBoundingClientRect();
     const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
     const n = Math.round(fraction * (count - 1)) + 1;
-    $(".preview img").src = book.pages[n].thumb;
-    $(".preview small").textContent = pad(n);
-    $(".preview").style.left = `clamp(78px, ${fraction * 100}%, 100% - 78px)`;
+    showSliderPreview(n, fraction);
   };
+
   draw(readHash());
 }

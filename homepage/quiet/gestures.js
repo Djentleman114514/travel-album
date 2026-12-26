@@ -1,9 +1,10 @@
 // Keep a pinch and the one-finger pan that follows it in the same gesture.
-export function gestures(canvas, actions) {
+export function gestures(canvas, actions, signal) {
   const points = new Map();
   let scale = 1, x = 0, y = 0;
   let start, pinch, timer, tap;
   const clamp = (v, max) => Math.max(-max, Math.min(max, v));
+  const inactive = () => Boolean(signal?.aborted) || !canvas.isConnected;
   const pair = () => {
     const [a, b] = points.values();
     return {
@@ -12,26 +13,33 @@ export function gestures(canvas, actions) {
     };
   };
   function move(zoom, left, top) {
+    if (inactive()) return;
     const image = canvas.lastElementChild?.querySelector(".full");
     if (!image) return;
     scale = Math.min(5, Math.max(1, zoom));
     x = clamp(left, Math.max(0, (scale * image.offsetWidth - canvas.clientWidth) / 2));
     y = clamp(top, Math.max(0, (scale * image.offsetHeight - canvas.clientHeight) / 2));
-    image.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
+    image.style.transform = `translate3d(${x}px,${y}px,0) scale(${scale})`;
     canvas.classList.toggle("zoomed", scale > 1);
+    if (scale > 1.25) actions.onZoom?.(scale);
   }
   function reset() {
     clearTimeout(timer);
     tap = null;
     points.clear();
-    move(1, 0, 0);
+    if (!inactive()) move(1, 0, 0);
     scale = 1;
     canvas.classList.remove("zoomed");
   }
-  addEventListener("resize", reset);
+  signal?.addEventListener("abort", () => {
+    clearTimeout(timer);
+    tap = null;
+    points.clear();
+  });
+  addEventListener("resize", reset, signal ? { signal } : undefined);
 
   canvas.onpointerdown = event => {
-    if (event.button || event.target.closest("a,button") || points.size >= 2) return;
+    if (inactive() || event.button || event.target.closest("a,button") || points.size >= 2) return;
     actions.wake();
     canvas.setPointerCapture(event.pointerId);
     points.set(event.pointerId, event);
@@ -45,7 +53,7 @@ export function gestures(canvas, actions) {
     }
   };
   canvas.onpointermove = event => {
-    if (!points.has(event.pointerId)) return;
+    if (inactive() || !points.has(event.pointerId)) return;
     points.set(event.pointerId, event);
     if (points.size === 2) {
       const p = pair();
@@ -61,7 +69,7 @@ export function gestures(canvas, actions) {
   };
   canvas.onpointercancel = reset;
   canvas.onpointerup = event => {
-    if (!points.delete(event.pointerId)) return;
+    if (inactive() || !points.delete(event.pointerId)) return;
     if (points.size) {
       start = { x, y, point: points.values().next().value, panning: true, pinched: true };
       return;
@@ -91,7 +99,7 @@ export function gestures(canvas, actions) {
     tap = event;
     timer = setTimeout(() => {
       tap = null;
-      if (scale > 1) return;
+      if (inactive() || scale > 1) return;
       if (isTouch || (at > 1 / 3 && at < 2 / 3)) actions.toggle();
       else actions.step(at < .5 ? -1 : 1);
     }, 260);
@@ -99,7 +107,7 @@ export function gestures(canvas, actions) {
 
   let total = 0, last = 0, fired = false;
   canvas.addEventListener("wheel", event => {
-    if (event.ctrlKey || scale > 1) return;
+    if (inactive() || event.ctrlKey || scale > 1) return;
     event.preventDefault();
     const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
     const now = performance.now();
