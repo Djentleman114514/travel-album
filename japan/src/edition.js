@@ -1,5 +1,4 @@
 import { books } from './books.js';
-import { setupPhotoGallery } from './photo-gallery.js';
 const book = books[0];
 const backIndex = book.chapters.length + 1;
 const base = import.meta.env.BASE_URL;
@@ -29,7 +28,6 @@ export function updateEditionStatus(n) {
 }
 export function setupEdition(options) {
  jumpTo=options.jumpTo;
- setupPhotoGallery($('#open-contents'), { title: 'Japan · Original photographs', base: `${base}assets/originals/` });
  $('#open-about').addEventListener('click',()=>$('#about-dialog').showModal());
  $('#open-artwork').addEventListener('click',()=>openArtwork());
  document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>b.closest('dialog').close()));

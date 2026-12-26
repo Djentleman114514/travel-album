@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, readdir, stat } from "node:fs/promises";
 import test from "node:test";
+import sharp from "sharp";
 import { books, bookUrl, selectedBook } from "./homepage/books.js";
 import { restoreOrder } from "./homepage/shelf-order.js";
 import { runInNewContext } from "node:vm";
@@ -153,7 +154,7 @@ test("Japan deploys chapter artwork overrides and the matching reader leaves", a
   const replacements = book.chapters.filter((item) => item.id.startsWith("new-"));
   assert.equal(replacements.length, 42);
   assert.deepEqual(book.pages.slice(0, 1), ["assets/pages/cover-right.webp"]);
-  assert.equal(book.pages.at(-1), "assets/pages/cover-left.webp");
+  assert.equal(book.pages.at(-1), "assets/pages/cover-left-tokyo-tower.webp");
   for (const id of ["morning-panorama", "festival-panorama", "cab-panorama", ...Array.from({ length: 8 }, (_, index) => `yn0${index + 1}`)]) {
     assert.ok(book.chapters.some((item) => item.id === id), `missing retained spread: ${id}`);
   }
@@ -197,40 +198,67 @@ test("absent or malformed saved arrangements retain the catalog order", () => {
   assert.deepEqual(restoreOrder([], ["removed"]), []);
 });
 
-test("HTML assets, return links, and module imports resolve locally", async () => {
-  for (const filename of ["index.html", "book.html", "collection.js", "book.js", "books.js", "shelf-order.js"]) {
-    const base = new URL("homepage/" + filename, import.meta.url);
+const deployed = new URL("site/", import.meta.url);
+const built = path => new URL(path.replace(/^\//, ""), deployed);
+
+test("entry points and their local modules and styles resolve in the built site", async () => {
+  for (const filename of [
+    "index.html", "book.html", "book.js", "books.js", "quiet/main.js", "quiet/viewer.js",
+    "journeys/index.html", "about/index.html",
+    ...["japan", "singapore"].flatMap(slug => ["index.html", "view/index.html"].map(file => "journeys/" + slug + "/" + file)),
+  ]) {
+    const base = built(filename);
     const source = await readFile(base, "utf8");
     const references = filename.endsWith(".html")
-      ? [...source.matchAll(/(?:href|src)="([^"#]+)"/g)].map((match) => match[1])
-      : [...source.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]);
+      ? [...source.matchAll(/(?:href|src)="([^"#]+)"/g)].map(match => match[1])
+      : [...source.matchAll(/from\s+"([^"]+)"/g)].map(match => match[1]);
     for (const reference of references) {
       if (reference.startsWith("data:")) continue;
-      const url = new URL(reference, base);
-      assert.equal(url.protocol, "file:", `${filename}: unexpected external dependency ${reference}`);
-      assert.ok((await stat(url)).isFile(), `${filename}: missing ${reference}`);
+      const url = reference.startsWith("/") ? built(reference) : new URL(reference, base);
+      assert.ok(url.href.startsWith(deployed.href));
+      assert.ok((await stat(url)).isFile(), filename + ": missing " + reference);
     }
   }
 });
 
-test("original photo galleries deploy complete optimized assets and wait for interaction", async () => {
-  for (const [directory, count] of [["japan-book-art-edition/dist", 55], ["albums/singapore", 35]]) {
-    const base = new URL(`site/${directory}/`, import.meta.url);
-    const photos = JSON.parse(await readFile(new URL("assets/originals/manifest.json", base), "utf8"));
-    assert.equal(photos.length, count);
-    assert.equal(new Set(photos.map(photo => photo.id)).size, count);
-    for (const photo of photos) {
-      assert.match(photo.id, /^\d{3}$/);
-      for (const size of ["thumbs", "photos"]) {
-        const bytes = await readFile(new URL(`assets/originals/${size}/${photo.id}.jpg`, base));
-        assert.equal(bytes[0], 0xff);
-        assert.equal(bytes[1], 0xd8);
+test("the original photo galleries and files are excluded, including at legacy reader URLs", async () => {
+  for (const directory of ["japan-book-art-edition/dist", "albums/singapore"]) {
+    const base = built(directory + "/");
+    const html = await readFile(new URL("index.html", base), "utf8");
+    assert.doesNotMatch(html, /photo-gallery|open-contents|original photographs/i);
+    for (const name of ["assets/originals", "photo-gallery.js", "photo-gallery.css"]) {
+      await assert.rejects(stat(new URL(name, base)), { code: "ENOENT" });
+    }
+  }
+});
+
+test("journeys retain the approved order, full spreads, separate covers and thumbnails", async () => {
+  const { albums } = await import("./site/quiet/catalog.js");
+  const { books: editions } = await import("./japan/src/books.js");
+  const context = { window: {} };
+  runInNewContext(await readFile(built("albums/singapore/book-data.js"), "utf8"), context);
+  const singapore = context.window.PHOTOBOOK;
+  assert.deepEqual(albums.map(b => [b.slug, b.count, b.feature]), [["japan", 53, 14], ["singapore", 22, 8]]);
+  for (const [i, book] of albums.entries()) {
+    const sequence = i ? singapore.spreads : editions[0].chapters;
+    assert.deepEqual(book.pages.slice(1, -1).map(p => p.id), Array.from(sequence, p => p.id));
+    assert.equal(book.pages.length, book.count + 2);
+    assert.equal(book.pages[0].src, "/" + book.cover);
+    assert.ok(book.pages.at(-1).src.endsWith(i ? singapore.backCover.file : editions[0].pages.at(-1)));
+    for (const page of book.pages) {
+      const image = sharp(await readFile(built(page.src)));
+      const { width, height } = await image.metadata();
+      assert.deepEqual([width, height], [page.id ? 1536 : 768, 1024]);
+      const preview = await sharp(await readFile(built(page.thumb))).metadata();
+      assert.equal(preview.width / preview.height, width / height);
+      if (!i || !page.id) continue;
+      const spread = sequence.find(item => item.id === page.id);
+      for (const [side, left] of [["left", 0], ["right", 768]]) {
+        const original = await readFile(built("albums/singapore/assets/pages/" + spread[side].file));
+        const pixels = await sharp(original).removeAlpha().raw().toBuffer();
+        const crop = await image.clone().extract({ left, top: 0, width: 768, height }).removeAlpha().raw().toBuffer();
+        assert.ok(pixels.equals(crop), page.id + " " + side + " changed during assembly");
       }
     }
   }
-  const gallery = await readFile(new URL("japan/src/photo-gallery.js", import.meta.url), "utf8");
-  assert.equal(gallery, await readFile(new URL("singapore/photo-gallery.js", import.meta.url), "utf8"));
-  assert.ok(gallery.indexOf('button.addEventListener("click"') < gallery.indexOf('await fetch('));
-  assert.match(gallery, /img\.loading = "lazy"/);
-  assert.ok(gallery.indexOf('card.addEventListener("click"') < gallery.indexOf('large.src ='));
 });

@@ -1,35 +1,36 @@
-# 私人照片书架
+# Quiet Light · 旅行摄影画册
 
-这是相册网站的统一仓库。访问网站根地址会打开书架首页，目前收录日本旅行相册 “After the Lights” 与新加坡相册 “Between facades”。源码分在 `homepage/`、`japan/`、`singapore/` 三个目录。网站发布路径保持原样；原始照片和制作草稿留在本地资料区。
+首页轮换五张完整跨页，向下滚动可依次打开日本《After the Lights》和新加坡《Between facades》。每本画册有独立的目录和观看器。旧版阅读器仍可通过原链接访问。
 
 ## 本地运行
 
-在仓库根目录运行：
+使用 Node.js 22.12+、npm 和 Python 3.9+。在仓库根目录运行以下命令。
 
 ```sh
 npm run dev
 ```
 
-需要 Python 3.9 或更高版本。访问 <http://127.0.0.1:4180/>，也可双击 `打开书架.command`。
+打开 <http://127.0.0.1:4180/>。已经构建过的站点也可用 `python3 serve.py --no-browser` 或双击 `打开书架.command` 启动。
 
-## 新增一本相册
+## 观看
 
-1. 把相册源码放进一个独立目录，例如 `taiwan/`。
-2. 在 `homepage/books.js` 的 `books` 数组添加一项，设置唯一的 `id`、`title`、`paper`、`ink`、`height`、`cover`、`reader`、`pageCount` 和 `description`。
-3. `cover` 和 `reader` 使用相对于网站根目录的路径。用 `npm run build` 构建，再运行 `npm test` 确认书架链接有效。
-4. 把更新提交并推送到 `main`。Vercel 会构建网站并自动发布。
+- `/journeys/japan/` 和 `/journeys/singapore/` 分别展示 53 和 22 张跨页。封面、封底不参与正文编号。
+- 点击「开始观看」从封面开始，点击目录图片可直达对应跨页。阅读位置和看过的编号保存在当前浏览器。可分享形如 `/journeys/japan/view/#12` 的地址。
+- 左右方向键、鼠标点按画面两侧或滚轮可以翻页。按 `G` 查看所有缩略图，按 `I` 打开窄屏侧栏，按 `F` 或双击切换沉浸模式，按 `Esc` 逐层返回。
+- 手机上左右滑动翻页，轻点显示操作栏，下滑返回目录。双击或双指缩放后可拖动画面。
+- 日本封底之后是新加坡过渡页，再翻一次进入新加坡。新加坡封底后再翻回首页。
 
-## 构建和发布
+## 素材和构建
 
-`npm run build` 会先安装并构建 `japan/`，再将首页、日本相册和新加坡相册组装到 `site/`，并保持现有网站 URL。Vercel 使用仓库根目录的 `vercel.json`，将 `site/` 发布为网站根目录。不要将某一本相册子目录单独设为 Vercel 项目根目录。
+- `homepage/books.js` 定义相册顺序、入口、代表跨页 ID 和配色。`homepage/quiet/` 包含首页、相册空间、关于页和观看器。
+- `scripts/build-journeys.mjs` 按 `japan/src/books.js` 的章节顺序读取已发布的完整跨页，按 `singapore/book-data.js` 的左右页顺序用 sharp 无损拼合 WebP。构建会生成目录缩略图和各路由的静态入口。原片目录与原片查看脚本不随站点发布。
+- `build-site.mjs` 负责组装站点。不要手工修改 `japan/dist/` 或 `site/`。旧工作区和私人素材不参与构建。
+- 在仓库根目录执行下列命令完成验证。Vercel 按根目录的 `vercel.json` 发布 `site/`。
 
-## 目录说明
+```sh
+npm run build
+npm test
+npm --prefix japan test
+```
 
-- `homepage/`：书架首页源码。
-- `japan/`：日本旅行相册源码、设计资源和依赖配置。
-- `singapore/`：新加坡阅读器、46 张 WebP 页图及运行所需的字体、脚本、纹理和许可证。
-- `japan/dist/`、`site/`：构建生成内容，不手工编辑。
-- `.local-workspace/`：本机原图、制作稿和旧工作区备份；已加入 Git 忽略规则。
-- `文件清单.md`：主要文件和目录的用途索引。
-
-来源和许可证：书架使用的上游 MIT 许可证见 `LICENSE-library`；日本相册的第三方许可见 `japan/THIRD_PARTY_NOTICES.md`。
+书架上游许可证见 `LICENSE-library`，日本相册第三方许可见 `japan/THIRD_PARTY_NOTICES.md`。Instrument Serif、Inter Tight 和 Noto Serif SC 由 Fontsource 提供，字体及许可证随站点一起构建。
