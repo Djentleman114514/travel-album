@@ -1,8 +1,11 @@
 // Finished local photobooks and one remaining sample volume.
 export const books = [
-    {
+  {
     id: "between-facades",
     title: "Singapore",
+    place: "新加坡",
+    date: "2026.03",
+    thickness: 0.94,
     paper: "#e6dcc7",
     ink: "#21534d",
     height: 0.78,
@@ -14,6 +17,9 @@ export const books = [
   {
     id: "after-the-lights",
     title: "Japan",
+    place: "日本",
+    date: "2026.08",
+    thickness: 1.08,
     paper: "#4b4453",
     ink: "#b0a8b9",
     height: 0.91,

@@ -1,55 +1,119 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#080909" />
-    <meta name="description" content="个人摄影书架。选择一本相册，翻阅旅途中的光与影。" />
-    <title>On the Shelf — Photo Books Library</title>
-    <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="collection.css" />
-    <script type="module" src="collection.js"></script>
-  </head>
-  <body>
-    <main class="library-shell">
-      <header class="masthead">
-        <div>
-          <h1>Photo Books Library</h1>
-          <p>A personal collection / 私人藏书</p>
-          <p class="masthead__count" id="book-count"></p>
-          <button class="order-reset" type="button" hidden>重置排序 ↺</button>
-        </div>
-        <p class="masthead__aside">
-          <span lang="zh-CN">摄影，装订成册。</span>
-          On the shelf
-        </p>
-      </header>
-      <div class="shelf-stage">
-        <div class="shelf-viewport">
-          <ol class="shelf" aria-label="All photobooks"></ol>
-        </div>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#edeae3">
+  <meta name="description" content="私人摄影书架，翻阅新加坡与日本的旅行摄影集。">
+  <title>On the Shelf · 私人摄影书架</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="collection.css">
+  <script>
+    try {
+      if (localStorage.getItem("mocha-photo-library:theme") === "night") document.documentElement.dataset.theme = "night";
+    } catch {}
+  </script>
+  <script defer src="vendor/gsap.min.js"></script>
+  <script defer src="vendor/Flip.min.js"></script>
+  <script type="module" src="collection.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+    <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></symbol>
+    <symbol id="covers" viewBox="0 0 24 24"><rect x="1.5" y="5" width="9" height="14" rx=".6"/><rect x="13.5" y="5" width="9" height="14" rx=".6"/></symbol>
+    <symbol id="stack" viewBox="0 0 24 24"><path d="M3 4v16m4.5-16v16M12 4v16m3.5-15L21 20" stroke-width="2.2"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.25 4.25l2.1 2.1m11.3 11.3 2.1 2.1M4.25 19.75l2.1-2.1m11.3-11.3 2.1-2.1"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M20.9 14.3A9.3 9.3 0 0 1 9.7 3.1a9.2 9.2 0 1 0 11.2 11.2Z"/></symbol>
+    <symbol id="x" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+    <symbol id="zoom" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.7"/><path d="M10.5 7v7M7 10.5h7m2 5.5 5.5 5.5"/></symbol>
+    <symbol id="keys" viewBox="0 0 24 24"><rect x="1" y="5" width="22" height="14" rx="2"/><path d="M5 9h.15M8.5 9h.15M12 9h.15M15.5 9h.15M19 9h.15M5 12h.15M8.5 12h.15M12 12h.15M15.5 12h.15M19 12h.15M8 15.2h8"/></symbol>
+    <symbol id="reset" viewBox="0 0 24 24"><path d="M4 5v6h6M4.5 10.5a8.2 8.2 0 1 1 1 6"/></symbol>
+    <symbol id="mark" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4Z"/></symbol>
+  </svg>
+  <main id="home" class="view home">
+    <header class="bar">
+      <h1 class="identity"><svg class="logo" viewBox="0 0 40 35" aria-hidden="true"><path d="M0 5l17 5v24L0 29zM20 9 29 0v25l-9 9zM32 9l7-2v23l-15 4 8-8z"/></svg><span lang="en">On the Shelf</span></h1>
+      <nav class="modes" aria-label="书架视图">
+        <button type="button" data-mode="faces" aria-pressed="true"><svg><use href="#covers"/></svg>封面</button>
+        <button type="button" data-mode="spines" aria-pressed="false"><svg><use href="#stack"/></svg>书脊</button>
+      </nav>
+      <div class="tools">
+        <button type="button" class="text" id="about-trigger">关于书架</button>
+        <button type="button" class="round theme"></button>
       </div>
-      <footer class="library-footer">
-        <div class="shelf-scroll-cue">
-          <span class="scroll-label"></span>
-          <span class="shelf-progress" aria-hidden="true" hidden><span></span></span>
-        </div>
-        <span class="footer-selection" aria-hidden="true">PHOTOGRAPHS, BOUND.</span>
-        <span class="footer-note">
-          <span class="desktop-note">拖动排列 · 点击翻阅 ↗</span>
-          <span class="mobile-note">点击翻阅 · 长按拖动排序</span>
-        </span>
-      </footer>
-      <noscript><p class="no-script">请启用 JavaScript 以浏览书架。</p></noscript>
-    </main>
-    <p id="shelf-help" class="sr-only">
-      拖动书脊排序；触摸屏上请先长按。使用左右方向键、Home 和 End 选择书本，
-      按住 Shift 并使用这些键调整顺序。按 Enter 翻阅，Escape 取消移动或隐藏封面预览。
-    </p>
-    <p id="shelf-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
-    <figure class="cover-preview" aria-hidden="true">
-      <div class="cover-preview__book"><img class="cover-preview__image" alt="" hidden /><span class="cover-preview__title"></span></div>
-      <figcaption></figcaption>
-    </figure>
-  </body>
+    </header>
+    <section id="faces" aria-label="摄影集封面"></section>
+    <section id="spines" aria-label="按书脊选书" hidden>
+      <div class="rail">
+        <div class="viewport"><ol class="shelf" aria-label="可调整顺序的摄影集"></ol></div>
+        <div class="arrange-tip"><span><span class="tip-long">长按</span>拖动书脊排序</span><button type="button" class="order-reset" hidden><svg><use href="#reset"/></svg>恢复顺序</button></div>
+      </div>
+      <div id="selected"></div>
+    </section>
+    <footer class="bar foot">
+      <div class="edition-count"><span>私人摄影书架</span><i></i><span id="count"></span></div>
+      <button type="button" id="help-trigger"><svg><use href="#keys"/></svg><span>操作指南</span></button>
+    </footer>
+    <p class="sr-only" id="shelf-status" role="status"></p>
+    <noscript>请启用 JavaScript 浏览摄影集。</noscript>
+  </main>
+  <main class="view reader" id="reader" hidden>
+    <header class="bar">
+      <button type="button" id="back"><svg class="left"><use href="#arrow"/></svg>书架</button>
+      <h1 id="reader-title" lang="en"></h1>
+      <div class="tools">
+        <button type="button" class="round" id="contents" title="目录" aria-label="目录"><svg><use href="#grid"/></svg></button>
+        <button type="button" class="round" id="zoom-trigger" title="全幅查看与放大" aria-label="全幅查看与放大"><svg><use href="#zoom"/></svg></button>
+        <button type="button" class="round theme"></button>
+      </div>
+    </header>
+    <section id="desk" aria-label="翻阅摄影集">
+      <div class="binding-area"><div id="paper"></div></div>
+      <div id="failure" role="alert" hidden>画面未能完整加载。<button type="button" id="retry">重试</button></div>
+    </section>
+    <footer class="bar turn-bar">
+      <div id="chapter"></div>
+      <div class="pagination">
+        <button type="button" class="round outlined" id="prev" title="上一幅" aria-label="上一幅"><svg class="left"><use href="#arrow"/></svg></button>
+        <output id="where" aria-live="polite"></output>
+        <button type="button" class="round outlined" id="next" title="下一幅" aria-label="下一幅"><svg><use href="#arrow"/></svg></button>
+      </div>
+      <div class="slider"><input type="range" min="0" value="0" step="1" aria-label="按跨页跳转" id="seek"></div>
+    </footer>
+  </main>
+  <dialog id="info" aria-labelledby="info-title">
+    <div class="dialog-head"><h2 id="info-title"></h2><button type="button" class="round" data-close aria-label="关闭"><svg><use href="#x"/></svg></button></div>
+    <div id="intro">
+      <p>两次旅行，两本摄影集。</p>
+      <p>《Between facades》从新加坡星耀樟宜的玻璃穹顶与瀑布开始。《After the Lights》从亮灯的东京塔出发，沿着铁轨走向海边。</p>
+      <p>《After the Lights》的部分版面使用 AI 辅助创作。阅读位置和书架顺序只保存在这台设备的浏览器中。</p>
+    </div>
+    <dl id="help">
+      <dt>选书</dt><dd>点封面翻阅。鼠标划过书脊预览，点击打开。手机点书脊预览，再点封面打开。左右键选书，回车打开。</dd>
+      <dt>排序</dt><dd>拖动书脊，触屏先长按。键盘按住 Shift 和左右键调整顺序。</dd>
+      <dt>翻页</dt><dd>内页左右成对显示。点书页两侧、滑动或按左右键整幅翻阅。Home 回到封面，End 翻到封底。</dd>
+      <dt>跳页</dt><dd>点目录或拖动进度条。放大后点百分比可回到全幅。按 Esc 关闭浮层或回到书架。</dd>
+    </dl>
+  </dialog>
+  <dialog id="index" class="full" aria-labelledby="index-title">
+    <div class="dialog-head"><h2 id="index-title"></h2><button type="button" data-close class="round" aria-label="关闭目录"><svg><use href="#x"/></svg></button></div>
+    <div id="grid-list"></div>
+  </dialog>
+  <dialog id="loupe" class="full" aria-label="放大阅读">
+    <div class="dialog-head">
+      <div class="inspect-nav">
+        <button type="button" class="round" id="zoom-prev" aria-label="上一幅" title="上一幅"><svg class="left"><use href="#arrow"/></svg></button>
+        <span id="detail-label" aria-live="polite"></span>
+        <button type="button" class="round" id="zoom-next" aria-label="下一幅" title="下一幅"><svg><use href="#arrow"/></svg></button>
+      </div>
+      <div class="tools">
+        <button type="button" class="round" id="less" aria-label="缩小">−</button><button type="button" id="mag" title="显示完整画面" aria-label="显示完整画面"></button>
+        <button type="button" class="round" id="more" aria-label="进一步放大">+</button>
+        <button type="button" class="round" data-close aria-label="关闭放大"><svg><use href="#x"/></svg></button>
+      </div>
+    </div>
+    <div id="pan"><div id="glass"></div></div>
+  </dialog>
+</body>
 </html>

@@ -3,6 +3,7 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import test from "node:test";
 import { books, bookUrl, selectedBook } from "./homepage/books.js";
 import { restoreOrder } from "./homepage/shelf-order.js";
+import { spreadOffset, spreadPages, spreadStart } from "./homepage/spreads.js";
 import { runInNewContext } from "node:vm";
 
 test("Singapore packages exactly the accepted sequence and all 46 leaf faces", async () => {
@@ -153,7 +154,7 @@ test("Japan deploys chapter artwork overrides and the matching reader leaves", a
   const replacements = book.chapters.filter((item) => item.id.startsWith("new-"));
   assert.equal(replacements.length, 42);
   assert.deepEqual(book.pages.slice(0, 1), ["assets/pages/cover-right.webp"]);
-  assert.equal(book.pages.at(-1), "assets/pages/cover-left.webp");
+  assert.equal(book.pages.at(-1), "assets/pages/cover-left-tokyo-tower.webp");
   for (const id of ["morning-panorama", "festival-panorama", "cab-panorama", ...Array.from({ length: 8 }, (_, index) => `yn0${index + 1}`)]) {
     assert.ok(book.chapters.some((item) => item.id === id), `missing retained spread: ${id}`);
   }
@@ -198,9 +199,10 @@ test("absent or malformed saved arrangements retain the catalog order", () => {
 });
 
 test("HTML assets, return links, and module imports resolve locally", async () => {
-  for (const filename of ["index.html", "book.html", "collection.js", "book.js", "books.js", "shelf-order.js"]) {
-    const base = new URL("homepage/" + filename, import.meta.url);
+  for (const filename of ["index.html", "book.html", "collection.js", "book.js", "books.js", "shelf-order.js", "spreads.js"]) {
+    const base = new URL("site/" + filename, import.meta.url);
     const source = await readFile(base, "utf8");
+    assert.equal(source, await readFile(new URL("homepage/" + filename, import.meta.url), "utf8"));
     const references = filename.endsWith(".html")
       ? [...source.matchAll(/(?:href|src)="([^"#]+)"/g)].map((match) => match[1])
       : [...source.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]);
@@ -210,6 +212,45 @@ test("HTML assets, return links, and module imports resolve locally", async () =
       assert.equal(url.protocol, "file:", `${filename}: unexpected external dependency ${reference}`);
       assert.ok((await stat(url)).isFile(), `${filename}: missing ${reference}`);
     }
+  }
+});
+
+test("built shelf uses both complete published editions and their existing asset URLs", async () => {
+  const { editions } = await import("./site/editions.js");
+  const { books: [jp] } = await import("./japan/src/books.js");
+  const context = { window: {} };
+  runInNewContext(await readFile(new URL("singapore/book-data.js", import.meta.url), "utf8"), context);
+  const sg = context.window.PHOTOBOOK;
+  const expected = {
+    "between-facades": [sg.frontCover, ...sg.spreads.flatMap(s => [s.left, s.right]), sg.backCover]
+      .map(page => "albums/singapore/assets/pages/" + page.file),
+    "after-the-lights": jp.pages.map(path => "japan-book-art-edition/dist/" + path),
+  };
+  assert.deepEqual(editions.map(book => book.id), Object.keys(expected));
+  for (const edition of editions) {
+    const paths = edition.pages.map(page => page.file);
+    assert.deepEqual(paths, expected[edition.id]);
+    assert.equal(paths.length, 2 * edition.titles.length + 2);
+    for (const file of paths) assert.ok((await stat(new URL("site/" + file, import.meta.url))).isFile());
+  }
+});
+
+test("all 75 interior spreads advance as pairs and resume together from either side", () => {
+  for (const count of [46, 108]) {
+    const visits = [];
+    for (let step = 0; step <= count / 2; step++) {
+      const start = spreadOffset(step);
+      const pages = spreadPages(start, count);
+      if (step === 0) assert.deepEqual(pages, [0]);
+      else if (step === count / 2) assert.deepEqual(pages, [count - 1]);
+      else {
+        assert.deepEqual(pages, [step * 2 - 1, step * 2]);
+        assert.equal(spreadStart(start + 1), start);
+        assert.deepEqual(spreadPages(start + 1, count), pages);
+      }
+      visits.push(...pages);
+    }
+    assert.deepEqual(visits, Array.from({ length: count }, (_, i) => i));
   }
 });
 
