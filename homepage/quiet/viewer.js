@@ -316,7 +316,7 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
       if (n > 0 && n <= count) seen.add(n);
       if (n > 0) {
         try {
-          localStorage.setItem(book.slug + "-reading", JSON.stringify({ position: n, seen: [...seen] }));
+          localStorage.setItem(book.slug + "-reading", JSON.stringify({ position: n, seen: [...seen], count }));
         } catch {}
       }
       if (normalizePath(location.pathname) === viewerPath) {

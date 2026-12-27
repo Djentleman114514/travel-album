@@ -10,22 +10,22 @@ import { restoreOrder } from "./homepage/shelf-order.js";
 import { fonts, versionQuietBundle } from "./scripts/build-journeys.mjs";
 import { runInNewContext } from "node:vm";
 
-test("Singapore packages exactly the accepted sequence and all 46 leaf faces", async () => {
+test("Singapore packages exactly the accepted sequence and all 48 leaf faces", async () => {
   const base = new URL("singapore/", import.meta.url);
   const context = { window: {} };
   runInNewContext(await readFile(new URL("book-data.js", base), "utf8"), context);
   const book = context.window.PHOTOBOOK;
-  assert.equal(book.spreads.length, 22);
+  assert.equal(book.spreads.length, 23);
   assert.equal(book.pageWidth, 768);
   assert.equal(book.pageHeight, 1024);
   assert.equal(book.frontCover.file, "cover-right.webp");
   assert.equal(book.backCover.file, "cover-left.webp");
   assert.deepEqual(Array.from(book.spreads, x => x.id), [
-    "s02", "s03", "s04", "s04b", "s05", "s06", "s06b", "s07", "s07b", "s08a", "s08",
+    "s02", "s03", "s03b", "s04", "s04b", "s05", "s06", "s06b", "s07", "s07b", "s08a", "s08",
     "s09", "s10", "s10b", "s11", "s12", "s13", "s14", "s15", "s16", "s17", "s18",
   ]);
   const faces = [book.frontCover, ...Array.from(book.spreads).flatMap(x => [x.left, x.right]), book.backCover];
-  assert.equal(new Set(faces.map(x => x.file)).size, 46);
+  assert.equal(new Set(faces.map(x => x.file)).size, 48);
   for (const face of faces) {
     const path = "assets/pages/" + face.file;
     assert.match(face.file, /^[\w-]+\.webp$/);
@@ -35,7 +35,7 @@ test("Singapore packages exactly the accepted sequence and all 46 leaf faces", a
   }
   assert.deepEqual((await readdir(new URL("assets/pages/", base))).sort(), faces.map(x => x.file).sort());
   const shelf = books.find(x => x.id === "between-facades");
-  assert.equal(shelf.pageCount, 46);
+  assert.equal(shelf.pageCount, 48);
   assert.equal(shelf.reader, "/journeys/singapore/view/");
   assert.equal(shelf.cover, "albums/singapore/assets/pages/cover-right.webp");
 });
@@ -170,7 +170,7 @@ test("journeys retain the approved order, Q90 WebP spreads, responsive variants 
     return { mae, psnr };
   }
 
-  assert.deepEqual(albums.map(b => [b.slug, b.count, b.feature]), [["japan", 53, 14], ["singapore", 22, 8]]);
+  assert.deepEqual(albums.map(b => [b.slug, b.count, b.feature]), [["japan", 53, 14], ["singapore", 23, 9]]);
   for (const [i, book] of albums.entries()) {
     const sequence = i ? singapore.spreads : editions[0].chapters;
     assert.deepEqual(book.pages.slice(1, -1).map(p => p.id), Array.from(sequence, p => p.id));
@@ -1120,5 +1120,38 @@ test("regression #4: rendering both album orders keeps hero slides and about bac
     assert.equal(fallbackApp.errors.length, 0);
   } finally {
     fallbackApp.cleanup();
+  }
+});
+
+test("regression #5: Singapore 23-spread edition migrates legacy 22-spread reading progress once and scopes portrait focal point", async () => {
+  const { win, doc, wait, errors, cleanup } = await bootQuietApp({
+    initialUrl: "http://127.0.0.1:4180/",
+  });
+  try {
+    await wait(40);
+    // Seed legacy 22-spread progress before visiting Singapore intro page
+    const { saved } = win.__modules["shared.js"];
+    const plain = value => JSON.parse(JSON.stringify(value));
+    win.localStorage.setItem("singapore-reading", JSON.stringify({ position: 8, seen: [1, 2, 3, 8, 22] }));
+
+    // Visiting Singapore intro page triggers migration and renders resume link (#9) + portrait focal hook
+    await win.__modules["main.js"].navigate("http://127.0.0.1:4180/journeys/singapore/");
+    await wait(200);
+    const hero = doc.querySelector(".album-hero");
+    assert.equal(hero?.dataset.slug, "singapore");
+    assert.equal(doc.querySelector(".resume")?.getAttribute("href"), "/journeys/singapore/view/#9");
+    const css = await readFile(built("quiet/site.css"), "utf8");
+    assert.match(css, /\.album-hero\[data-slug="singapore"\]\s+\.feature\s*\{\s*object-position:\s*90%\s+center;/);
+
+    // Persisted record is migrated and idempotent on subsequent reads (never double-shifted)
+    assert.deepEqual(plain(saved({ slug: "singapore", count: 23 })), { position: 9, seen: [1, 2, 4, 9, 23], count: 23 });
+    assert.deepEqual(plain(saved({ slug: "singapore", count: 23 })), { position: 9, seen: [1, 2, 4, 9, 23], count: 23 });
+
+    // Japan progress is unaffected
+    win.localStorage.setItem("japan-reading", JSON.stringify({ position: 14, seen: [1, 14] }));
+    assert.deepEqual(plain(saved({ slug: "japan", count: 53 })), { position: 14, seen: [1, 14] });
+    assert.deepEqual(errors, []);
+  } finally {
+    cleanup();
   }
 });

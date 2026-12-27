@@ -417,6 +417,7 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
   .ordinal { font-size: 16px; gap: 8px; }
 
   .album-hero::before { background: linear-gradient(0deg,#060606df,#06060680 55%,#06060655); }
+  .album-hero[data-slug="singapore"] .feature { object-position: 90% center; }
   .album-hero { grid-template-columns: 1fr; align-content: end; gap: 5vh; padding-bottom: 18svh; }
   .next-journey { height: 30svh; gap: 14px; }
   .next-journey small { position: absolute; top: 24%; }

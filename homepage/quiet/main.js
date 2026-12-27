@@ -502,7 +502,7 @@ function albumPage(route, { signal, restoredState } = {}) {
     ? `<a class="resume" href="${book.path}view/#${position}">从第 ${position} 页继续</a>` : "";
   const fallbackNext = next || albums[0];
   const nextFeature = fallbackNext?.featurePage ? mediaSrc(fallbackNext.featurePage) : "";
-  app.innerHTML = `<section class="album-hero">
+  app.innerHTML = `<section class="album-hero" data-slug="${book.slug}">
     <img class="feature" src="${mediaSrc(book.featurePage)}" alt="${book.featurePage.title}" fetchpriority="high" decoding="async">
     <a class="back" href="/#${book.slug}">${arrow("left")} 旅程</a>
     <div class="description"><small>${volume(book)}</small>${info(book)}</div>

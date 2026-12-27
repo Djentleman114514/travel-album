@@ -99,9 +99,24 @@ export function predecode(url, priority = "") {
 }
 
 export function saved(book) {
+  const key = book.slug + "-reading";
   try {
-    const value = JSON.parse(localStorage.getItem(book.slug + "-reading"));
-    if (Array.isArray(value?.seen)) return value;
+    const value = JSON.parse(localStorage.getItem(key));
+    if (Array.isArray(value?.seen)) {
+      const count = book.count;
+      // Migrate legacy 22-spread Singapore progress after inserting s03b at spread #3.
+      if (book.slug === "singapore" && count === 23 && (!value.count || value.count === 22)) {
+        const shift = n => (Number.isInteger(n) && n >= 3 && n <= 23 ? n + 1 : n);
+        const migrated = {
+          position: Math.max(0, Math.min(count + 1, shift(Number(value.position) || 0))),
+          seen: [...new Set(value.seen.map(shift).filter(n => Number.isInteger(n) && n >= 1 && n <= count))],
+          count,
+        };
+        try { localStorage.setItem(key, JSON.stringify(migrated)); } catch {}
+        return migrated;
+      }
+      return value;
+    }
   } catch {}
   return { seen: [], position: 0 };
 }

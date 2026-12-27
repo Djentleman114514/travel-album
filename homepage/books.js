@@ -33,7 +33,7 @@ export const books = [
     thickness: 0.94,
     cover: "albums/singapore/assets/pages/cover-right.webp",
     reader: "/journeys/singapore/view/",
-    pageCount: 46,
+    pageCount: 48,
     description: "Singapore, March 2026",
   },
   {
