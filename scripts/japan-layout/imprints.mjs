@@ -16,10 +16,28 @@ const flower = (x,y,color,n=8) => mark(x,y,color, ring(0,0,9) +
 const rails = (x,y,w,color) => mark(x,y,color,
   path(`M0 -5 H${w} M0 5 H${w}`) + repeat(11,i=>path(`M${w*(i+0.5)/11} -10 v20`)),2.3);
 
+const alley = (x, y) => {
+  const vx = 18, vy = 16, x0 = -92, rx0 = 96, y0 = 94, h0 = 166, arm0 = 66;
+  const cool = "#9eb8c8", ice = "#eaeef0", ember = "#d96d4b", slate = "#4a5a6d";
+  const curb = (sx, t) => `${(vx + t * (sx - vx)).toFixed(1)} ${(vy + t * (y0 - vy)).toFixed(1)}`;
+  const lamps = [1, 0.64, 0.41, 0.25].map((t, i) => {
+    const bx = vx + t * (x0 - vx), by = vy + t * (y0 - vy), ty = by - h0 * t;
+    const rad = Math.max(4, 14 * t), ax = bx + arm0 * t;
+    const op = (1 - i * 0.13).toFixed(2), sw = (2.4 - i * 0.22).toFixed(2), r = (5.2 - i * 0.85).toFixed(2);
+    return `<path d="M${bx.toFixed(1)} ${by.toFixed(1)} V${(ty + rad).toFixed(1)} Q${bx.toFixed(1)} ${ty.toFixed(1)} ${(bx + rad).toFixed(1)} ${ty.toFixed(1)} H${ax.toFixed(1)}" stroke-width="${sw}" opacity="${op}"/>`
+      + `<circle cx="${ax.toFixed(1)}" cy="${ty.toFixed(1)}" r="${r}" fill="${ice}" stroke="none" opacity="${op}"/>`;
+  }).join("");
+  const rpx = vx + 0.86 * (rx0 - vx), rpy = vy + 0.86 * (y0 - vy), lx = rpx - 25;
+  const lantern = `<path d="M${rpx.toFixed(1)} ${rpy.toFixed(1)} V-24 M${rpx.toFixed(1)} -10 H${lx.toFixed(1)} V2" stroke="${gold}" stroke-width="1.95" opacity="0.9"/>`
+    + `<path d="M${(lx - 7).toFixed(1)} 2 H${(lx + 7).toFixed(1)} M${(lx - 7).toFixed(1)} 41 H${(lx + 7).toFixed(1)}" stroke="${gold}" stroke-width="2.1"/>`
+    + `<rect x="${(lx - 11).toFixed(1)}" y="5" width="22" height="33" rx="9.5" stroke="${ember}" stroke-width="2.25" fill="#10141f"/>`
+    + spot(lx.toFixed(1), "21.5", 3.6, gold);
+  const road = `<path d="M${curb(x0, 1.13)} L${curb(x0, 0.17)} M${curb(rx0, 1.13)} L${curb(rx0, 0.17)}" stroke="${slate}" stroke-width="1.5"/>`;
+  return mark(x, y, cool, road + lamps + lantern, 2.3);
+};
+
 export const art = {};
-art.title = star(384,225,27,gold) + star(419,201,10,gold)
-  + en(384,470,"After the",106,pale,-2,true) + en(384,595,"Lights",147,pale,-4)
-  + jp(384,790,"日本",33,59,gold) + en(384,848,"August 2026",30,pale,2);
+art.passage = alley(384, 396) + jp(384, 602, "夜道", 58, 94, pale) + en(384, 682, "Asakusabashi", 38, gold, 0.5, true);
 art.arch = mark(1144,428,ink,
   path("M-172 46 V-49 H172 V46 M-172 -36 H172") +
   repeat(4,i=>path(`M${-162+i*83} 46 v-30 a37 37 0 0 1 74 0 v30`)) +

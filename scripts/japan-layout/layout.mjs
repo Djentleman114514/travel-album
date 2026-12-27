@@ -15,7 +15,7 @@ const mist = "#ecf1ef";
 const dawn = "#f6f3ed";
 
 export const plan = {
-  "new-01-night-passage": page("#10141f", right(1), art.title),
+  "new-01-night-passage": page("#10141f", right(1), art.passage),
   "new-02-under-the-viaduct": page(paper, shot(2, 420, 952), art.arch),
   "new-13-summer-slope": page(mist, shot(13, 768, 984), art.slope),
   "morning-panorama": page(mist, across(45, 1536, 580), art.skyline),
