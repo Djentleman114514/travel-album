@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
 import { runInNewContext } from "node:vm";
 import sharp from "sharp";
 import { books, heroPhotos, sortJourneys } from "../homepage/books.js";
 import { books as editions } from "../japan/src/books.js";
 
 const hashBytes = buffer => createHash("sha256").update(buffer).digest("hex").slice(0, 8);
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 function writeHashedArt(site, stem, buffer) {
   const file = `${stem}.${hashBytes(buffer)}.webp`;
@@ -21,6 +22,159 @@ function publishWebp(site, source, relative) {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, bytes);
   return `${publicPath}?v=${hashBytes(bytes)}`;
+}
+
+function resolveInside(rootDir, relPath, label) {
+  if (typeof relPath !== "string" || !relPath.trim()) {
+    throw new Error(`Missing file path for ${label}`);
+  }
+  const base = resolve(rootDir);
+  const full = resolve(base, relPath);
+  if (full !== base && !full.startsWith(base + sep)) {
+    throw new Error(`Path escapes album root for ${label}: ${relPath}`);
+  }
+  return full;
+}
+
+async function publishStandardAsset(site, rootDir, relPath, stem, expectedSize, label) {
+  const fullPath = resolveInside(rootDir, relPath, label);
+  const bytes = readFileSync(fullPath);
+  const meta = await sharp(bytes).metadata();
+  const [expectedW, expectedH] = expectedSize;
+  if (meta.width !== expectedW || meta.height !== expectedH) {
+    throw new Error(`${label} must be ${expectedW}x${expectedH}, got ${meta.width}x${meta.height}`);
+  }
+  const cleanWebp = relPath.toLowerCase().endsWith(".webp") && !meta.exif && !meta.xmp && !meta.iptc;
+  const output = cleanWebp
+    ? bytes
+    : await sharp(bytes).webp({ quality: 90, effort: 6 }).toBuffer();
+  return writeHashedArt(site, stem, output);
+}
+
+function loadStandardAlbum(albumsDir, folder) {
+  const albumRoot = join(albumsDir, folder);
+  const manifestPath = join(albumRoot, "album.json");
+  if (!existsSync(manifestPath)) return null;
+  const raw = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const slug = raw.slug || folder;
+  const id = raw.id || slug;
+  if (!SLUG_RE.test(slug)) throw new Error(`Invalid album slug "${slug}" in ${manifestPath}`);
+  if (!SLUG_RE.test(id)) throw new Error(`Invalid album id "${id}" in ${manifestPath}`);
+  for (const field of ["title", "zh", "subtitle", "intro", "accent", "frontCover", "backCover"]) {
+    if (typeof raw[field] !== "string" || !raw[field].trim()) {
+      throw new Error(`Missing "${field}" in ${manifestPath}`);
+    }
+  }
+  if (!Array.isArray(raw.spreads) || raw.spreads.length === 0) {
+    throw new Error(`Album "${slug}" must define at least one spread in ${manifestPath}`);
+  }
+  const seenIds = new Set();
+  const spreads = raw.spreads.map((spread, index) => {
+    if (!spread || typeof spread.id !== "string" || !spread.id.trim()) {
+      throw new Error(`Spread #${index + 1} in ${manifestPath} is missing "id"`);
+    }
+    if (seenIds.has(spread.id)) {
+      throw new Error(`Duplicate spread id "${spread.id}" in ${manifestPath}`);
+    }
+    seenIds.add(spread.id);
+    if (typeof spread.title !== "string" || !spread.title.trim()) {
+      throw new Error(`Spread "${spread.id}" in ${manifestPath} is missing "title"`);
+    }
+    const file = spread.file || spread.artwork;
+    if (typeof file !== "string" || !file.trim()) {
+      throw new Error(`Spread "${spread.id}" in ${manifestPath} is missing "file"`);
+    }
+    return { id: spread.id, title: spread.title, file };
+  });
+  const feature = raw.feature || spreads[0].id;
+  if (!seenIds.has(feature)) {
+    throw new Error(`Feature spread "${feature}" not found in ${manifestPath}`);
+  }
+  const book = {
+    id,
+    order: raw.order,
+    title: raw.title,
+    slug,
+    zh: raw.zh,
+    year: raw.year ?? 2026,
+    accent: raw.accent,
+    feature,
+    intro: raw.intro,
+    reader: `/journeys/${slug}/view/`,
+    pageCount: spreads.length * 2 + 2,
+  };
+  if (typeof raw.featurePosition === "string" && raw.featurePosition.trim()) {
+    book.featurePosition = raw.featurePosition.trim();
+  }
+  if (typeof raw.surface === "string" && raw.surface.trim()) {
+    book.surface = raw.surface.trim();
+  }
+  return {
+    book,
+    source: {
+      kind: "standard",
+      root: albumRoot,
+      edition: {
+        title: raw.subtitle,
+        frontCover: raw.frontCover,
+        backCover: raw.backCover,
+        spreads,
+      },
+    },
+  };
+}
+
+export function discoverAlbums(root) {
+  const context = { window: {} };
+  runInNewContext(readFileSync(join(root, "singapore/book-data.js"), "utf8"), context);
+  const legacySources = {
+    japan: {
+      kind: "legacy-japan",
+      root: join(root, "japan/public"),
+      base: "/japan-book-art-edition/dist",
+      edition: editions[0],
+    },
+    singapore: {
+      kind: "legacy-singapore",
+      root: join(root, "singapore"),
+      base: "/albums/singapore",
+      edition: context.window.PHOTOBOOK,
+    },
+  };
+
+  const entries = [];
+  for (const book of sortJourneys(books)) {
+    const source = legacySources[book.slug];
+    if (!source) throw new Error(`Missing album source mapping for "${book.slug}"`);
+    entries.push({ book: { ...book, year: book.year ?? 2026 }, source });
+  }
+
+  const albumsDir = join(root, "albums");
+  if (existsSync(albumsDir)) {
+    const dirs = readdirSync(albumsDir, { withFileTypes: true })
+      .filter(entry => entry.isDirectory())
+      .map(entry => entry.name)
+      .sort();
+    for (const folder of dirs) {
+      const loaded = loadStandardAlbum(albumsDir, folder);
+      if (loaded) entries.push(loaded);
+    }
+  }
+
+  const bySlug = new Map();
+  const byId = new Set();
+  for (const entry of entries) {
+    if (bySlug.has(entry.book.slug)) {
+      throw new Error(`Duplicate album slug "${entry.book.slug}"`);
+    }
+    if (byId.has(entry.book.id)) {
+      throw new Error(`Duplicate album id "${entry.book.id}"`);
+    }
+    bySlug.set(entry.book.slug, entry);
+    byId.add(entry.book.id);
+  }
+
+  return sortJourneys(entries.map(entry => entry.book)).map(book => bySlug.get(book.slug));
 }
 
 export function fonts(root, site) {
@@ -52,32 +206,51 @@ export function fonts(root, site) {
 // Publish only the covers and spreads the current manifest actually uses.
 async function pagesFor(book, source, site) {
   const { edition } = source;
-  const coverPath = cover => edition.chapters ? cover : "assets/pages/" + cover.file;
-  const pages = [{ title: "封面", src: publishWebp(site, source, coverPath(edition.frontCover)) }];
-  if (edition.chapters) {
-    for (const { id, artwork, title } of edition.chapters) {
-      const rel = artwork || "assets/spreads/" + id + ".png";
-      if (rel.endsWith(".png")) {
-        const buffer = await sharp(join(source.root, rel))
+  const pages = [];
+
+  if (source.kind === "standard") {
+    const frontSrc = await publishStandardAsset(
+      site, source.root, edition.frontCover, `${book.slug}-cover`, [768, 1024], `${book.slug} frontCover`,
+    );
+    pages.push({ title: "封面", src: frontSrc });
+    for (const { id, title, file } of edition.spreads) {
+      const src = await publishStandardAsset(
+        site, source.root, file, `${book.slug}-${id}`, [1536, 1024], `${book.slug} spread ${id}`,
+      );
+      pages.push({ id, title, src });
+    }
+    const backSrc = await publishStandardAsset(
+      site, source.root, edition.backCover, `${book.slug}-back`, [768, 1024], `${book.slug} backCover`,
+    );
+    pages.push({ title: "封底", src: backSrc });
+  } else {
+    const coverPath = cover => edition.chapters ? cover : "assets/pages/" + cover.file;
+    pages.push({ title: "封面", src: publishWebp(site, source, coverPath(edition.frontCover)) });
+    if (edition.chapters) {
+      for (const { id, artwork, title } of edition.chapters) {
+        const rel = artwork || "assets/spreads/" + id + ".png";
+        if (rel.endsWith(".png")) {
+          const buffer = await sharp(join(source.root, rel))
+            .webp({ quality: 90, effort: 6 })
+            .toBuffer();
+          pages.push({ id, title, src: writeHashedArt(site, "japan-" + id, buffer) });
+        } else {
+          pages.push({ id, title, src: publishWebp(site, source, rel) });
+        }
+      }
+    } else {
+      const input = file => join(source.root, "assets/pages", file);
+      for (const { id, title, left, right } of edition.spreads) {
+        const buffer = await sharp({ create: { width: 1536, height: 1024, channels: 3, background: "#000" } })
+          .composite([{ input: input(left.file), left: 0, top: 0 }, { input: input(right.file), left: 768, top: 0 }])
           .webp({ quality: 90, effort: 6 })
           .toBuffer();
-        pages.push({ id, title, src: writeHashedArt(site, "japan-" + id, buffer) });
-      } else {
-        pages.push({ id, title, src: publishWebp(site, source, rel) });
+        pages.push({ id, title, src: writeHashedArt(site, id, buffer) });
       }
     }
-  } else {
-    const input = file => join(source.root, "assets/pages", file);
-    for (const { id, title, left, right } of edition.spreads) {
-      const buffer = await sharp({ create: { width: 1536, height: 1024, channels: 3, background: "#000" } })
-        .composite([{ input: input(left.file), left: 0, top: 0 }, { input: input(right.file), left: 768, top: 0 }])
-        .webp({ quality: 90, effort: 6 })
-        .toBuffer();
-      pages.push({ id, title, src: writeHashedArt(site, id, buffer) });
-    }
+    pages.push({ title: "封底", src: publishWebp(site, source, coverPath(edition.backCover)) });
   }
 
-  pages.push({ title: "封底", src: publishWebp(site, source, coverPath(edition.backCover)) });
   await Promise.all(pages.map(async (page, i) => {
     const sourcePath = join(site, page.src.split("?")[0]);
     const [mobileBuffer, thumbBuffer] = await Promise.all([
@@ -149,26 +322,24 @@ export function versionQuietBundle(site, routes) {
 
 export async function buildJourneys(root, site) {
   fonts(root, site);
-  mkdirSync(join(site, "art"));
-  const context = { window: {} };
-  runInNewContext(readFileSync(join(root, "singapore/book-data.js"), "utf8"), context);
-  const sources = {
-    japan: { root: join(root, "japan/public"), base: "/japan-book-art-edition/dist", edition: editions[0] },
-    singapore: { root: join(root, "singapore"), base: "/albums/singapore", edition: context.window.PHOTOBOOK },
-  };
+  mkdirSync(join(site, "art"), { recursive: true });
+  const entries = discoverAlbums(root);
   const albums = [];
   const routes = ["about", "journeys"];
-  for (const book of sortJourneys(books)) {
-    const source = sources[book.slug];
+  for (const { book, source } of entries) {
     const pages = await pagesFor(book, source, site);
     const feature = pages.findIndex(page => page.id === book.feature);
     if (feature < 1) throw new Error("Missing feature spread for " + book.slug);
     const path = "/journeys/" + book.slug + "/";
-    albums.push({ ...book, feature, pages, path, subtitle: source.edition.title, count: pages.length - 2 });
+    const cover = book.cover || pages[0].src.split("?")[0].replace(/^\//, "");
+    const pageCount = pages.length * 2 - 2;
+    albums.push({ ...book, cover, pageCount, feature, pages, path, subtitle: source.edition.title, count: pages.length - 2 });
     routes.push(path, path + "view");
     // Old bookmarks lead straight to the shared viewer.
-    writeFileSync(join(site, source.base, "index.html"),
-      `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${book.reader}"><a href="${book.reader}">打开相册</a>\n`);
+    if (source.base) {
+      writeFileSync(join(site, source.base, "index.html"),
+        `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${book.reader}"><a href="${book.reader}">打开相册</a>\n`);
+    }
   }
   const destinations = albums.map(({ id, reader }) => [id, reader]);
   writeFileSync(join(site, "book.html"), `<!doctype html><meta charset="utf-8">

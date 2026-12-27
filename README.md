@@ -24,8 +24,8 @@ npm run dev
 
 ## 素材和构建
 
-- `homepage/books.js` 定义相册顺序、入口、代表跨页 ID 和配色。`homepage/quiet/` 包含首页、相册空间、关于页和观看器。
-- `scripts/build-journeys.mjs` 按 `japan/src/books.js` 的章节顺序读取已发布的完整跨页，按 `singapore/book-data.js` 的左右页顺序用 sharp 拼合跨页并编码为 Q90 WebP。构建会生成目录缩略图和各路由的静态入口。原片目录不随站点发布。
+- `homepage/books.js` 定义历史画册（日本、新加坡）及首页轮播原片列表 `heroPhotos`。`homepage/quiet/` 包含首页、相册空间、关于页和观看器。
+- `scripts/build-journeys.mjs` 负责构建全部画册：保留日本与新加坡的历史源映射，同时自动发现 `albums/<slug>/album.json` 定义的新画册，生成目录缩略图、移动端图、内容哈希路径及各路由静态入口。原片目录不随站点发布。
 - `build-site.mjs` 负责组装站点。整站只在根目录构建。不要手工修改 `site/`。旧工作区和私人素材不参与构建。
 - 在仓库根目录执行下列命令完成验证。Vercel 按根目录的 `vercel.json` 发布 `site/`。
 
@@ -33,5 +33,36 @@ npm run dev
 npm run build
 npm test
 ```
+
+## 新增相册
+
+后续新增相册无需修改前端、构建脚本或测试，每本相册可自由采用全新的跨页排版与视觉风格，只需按标准格式放入 `albums/<slug>/`：
+
+1. 导出成品图到 `albums/<slug>/`：封面与封底为 `768 × 1024`（WebP 或 PNG），正文跨页为 `1536 × 1024`（WebP 或 PNG）。干净的 WebP 会直接原样发布，PNG 或含元数据的图会在构建时转为 Q90 WebP 并输出到 `/art/`。
+2. 新建 `albums/<slug>/album.json`：
+
+```json
+{
+  "id": "kyoto-autumn",
+  "order": 3,
+  "title": "Kyoto",
+  "zh": "京都",
+  "subtitle": "Quiet Temples",
+  "year": 2027,
+  "accent": "#C98A63",
+  "surface": "#12100e",
+  "intro": "一句话简介。",
+  "feature": "s01",
+  "featurePosition": "center center",
+  "frontCover": "cover-front.webp",
+  "backCover": "cover-back.webp",
+  "spreads": [
+    { "id": "s01", "title": "First Spread", "file": "spreads/01.webp" }
+  ]
+}
+```
+
+其中 `id`、`slug`（默认取目录名）、`order`、`year`（默认 `2026`）、`feature`（默认首跨）、`featurePosition`、`surface` 均为可选字段。如需将该相册原片加入首页顶部轮播，把 `1920px` 宽横幅 WebP 放入 `homepage/hero/` 并在 `homepage/books.js` 的 `heroPhotos` 登记即可。
+3. 运行 `npm run build && npm test` 验证后提交推送。
 
 书架上游许可证见 `LICENSE-library`，历史许可记录见 `japan/THIRD_PARTY_NOTICES.md`。Instrument Serif、Inter Tight 和 Noto Serif SC 由 Fontsource 提供，字体及许可证随站点一起构建。

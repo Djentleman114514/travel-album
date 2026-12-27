@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import sharp from "sharp";
 import { books, bookUrl, heroPhotos, sortJourneys } from "./homepage/books.js";
-import { fonts, versionQuietBundle } from "./scripts/build-journeys.mjs";
+import { buildJourneys, discoverAlbums, fonts, versionQuietBundle } from "./scripts/build-journeys.mjs";
 import { runInNewContext } from "node:vm";
 
 test("Singapore packages exactly the accepted sequence and all 48 leaf faces", async () => {
@@ -93,10 +93,13 @@ const built = path => new URL(path.replace(/^\//, ""), deployed);
 
 test("each journey opens its configured feature and accounts for both covers", async () => {
   const { albums } = await import("./site/quiet/catalog.js");
-  for (const book of sortJourneys(books)) {
+  const discovered = discoverAlbums(fileURLToPath(new URL(".", import.meta.url)));
+  assert.deepEqual(albums.map(item => item.slug), discovered.map(({ book }) => book.slug));
+  for (const { book } of discovered) {
     const album = albums.find(item => item.slug === book.slug);
     assert.equal(album.pages[album.feature].id, book.feature);
-    assert.equal(album.count * 2 + 2, book.pageCount);
+    assert.equal(album.count * 2 + 2, album.pageCount);
+    assert.equal(album.pageCount, book.pageCount);
   }
 });
 
@@ -109,10 +112,11 @@ test("published scripts come from the shared viewer and generated catalog", asyn
 });
 
 test("entry points and their local modules and styles resolve in the built site", async () => {
+  const { albums } = await import("./site/quiet/catalog.js");
   for (const filename of [
     "index.html", "book.html", "quiet/main.js", "quiet/viewer.js", "quiet/shared.js", "quiet/gestures.js",
     "journeys/index.html", "about/index.html",
-    ...["japan", "singapore"].flatMap(slug => ["index.html", "view/index.html"].map(file => "journeys/" + slug + "/" + file)),
+    ...albums.flatMap(({ slug }) => ["index.html", "view/index.html"].map(file => "journeys/" + slug + "/" + file)),
   ]) {
     const base = built(filename);
     const source = await readFile(base, "utf8");
@@ -173,7 +177,12 @@ test("journeys retain the approved order, Q90 WebP spreads, responsive variants 
     return { mae, psnr };
   }
 
-  assert.deepEqual(albums.map(b => [b.slug, b.count, b.feature]), [["japan", 53, 14], ["singapore", 23, 9]]);
+  const discovered = discoverAlbums(fileURLToPath(new URL(".", import.meta.url)));
+  const jpAlbum = albums.find(b => b.slug === "japan");
+  const sgAlbum = albums.find(b => b.slug === "singapore");
+  assert.deepEqual([jpAlbum.count, jpAlbum.feature], [53, 14]);
+  assert.deepEqual([sgAlbum.count, sgAlbum.feature], [23, 9]);
+  assert.deepEqual(albums.map(b => b.slug), discovered.map(({ book }) => book.slug));
   const { heroSlides } = await import("./site/quiet/catalog.js");
   assert.equal(heroPhotos.length, 18);
   assert.ok(heroPhotos.some(item => item.album === "japan") && heroPhotos.some(item => item.album === "singapore"));
@@ -194,13 +203,21 @@ test("journeys retain the approved order, Q90 WebP spreads, responsive variants 
     assert.equal(mobileMeta.height, 640);
     assert.ok(mobileMeta.width > mobileMeta.height);
   }
-  for (const [i, book] of albums.entries()) {
-    const sequence = i ? singapore.spreads : editions[0].chapters;
+  for (const book of albums) {
+    const entry = discovered.find(({ book: item }) => item.slug === book.slug);
+    const kind = entry.source.kind;
+    const sequence = kind === "legacy-japan"
+      ? editions[0].chapters
+      : kind === "legacy-singapore"
+        ? singapore.spreads
+        : entry.source.edition.spreads;
     assert.deepEqual(book.pages.slice(1, -1).map(p => p.id), Array.from(sequence, p => p.id));
     assert.deepEqual(book.pages.slice(1, -1).map(p => p.title), Array.from(sequence, p => p.title));
     assert.equal(book.pages.length, book.count + 2);
     assert.equal(clean(book.pages[0].src), "/" + book.cover);
-    assert.ok(clean(book.pages.at(-1).src).endsWith(i ? singapore.backCover.file : editions[0].backCover));
+    if (kind === "legacy-japan" || kind === "legacy-singapore") {
+      assert.ok(clean(book.pages.at(-1).src).endsWith(kind === "legacy-singapore" ? singapore.backCover.file : editions[0].backCover));
+    }
     for (const page of book.pages) {
       for (const variant of [page.src, page.mobile, page.thumb]) {
         assert.ok(variant, `missing responsive variant on ${book.slug} ${page.id || page.title}`);
@@ -211,21 +228,25 @@ test("journeys retain the approved order, Q90 WebP spreads, responsive variants 
       assert.equal(fullBytes.toString("ascii", 0, 4), "RIFF");
       assert.equal(fullBytes.toString("ascii", 8, 12), "WEBP");
       const image = sharp(fullBytes);
-      const { width, height } = await image.metadata();
+      const { width, height, exif, xmp, iptc } = await image.metadata();
       assert.deepEqual([width, height], [page.id ? 1536 : 768, 1024]);
       const mobileMeta = await sharp(await readFile(built(page.mobile))).metadata();
       assert.deepEqual([mobileMeta.width, mobileMeta.height], [page.id ? 960 : 480, 640]);
       const preview = await sharp(await readFile(built(page.thumb))).metadata();
       assert.deepEqual([preview.width, preview.height], [page.id ? 540 : 270, 360]);
 
+      if (kind === "standard") {
+        assert.ok(!exif && !xmp && !iptc, `Unexpected photo metadata in ${book.slug} ${page.id || page.title}`);
+        continue;
+      }
       if (!page.id) {
-        const source = i ? "singapore" : "japan/public";
+        const source = kind === "legacy-singapore" ? "singapore" : "japan/public";
         const name = clean(page.src).split("/").at(-1);
         const original = await readFile(new URL(`${source}/assets/pages/${name}`, import.meta.url));
         assert.ok(original.equals(fullBytes), `stale cover: ${name}`);
         continue;
       }
-      if (i === 0) {
+      if (kind === "legacy-japan") {
         const chapter = sequence.find(item => item.id === page.id);
         if (chapter.artwork) {
           const original = await readFile(new URL("japan/public/" + chapter.artwork, import.meta.url));
@@ -357,7 +378,7 @@ test("nested module and font edits propagate content-hash versions up the entire
 });
 
 // Self-contained DOM + History + ViewTransition VM harness to execute real quiet/*.js modules in node:test.
-async function bootQuietApp({ initialUrl = "http://127.0.0.1:4180/", reverseAlbums = false, mutateCatalog = null, vtDuration = 140, heroIntervalMs = null } = {}) {
+async function bootQuietApp({ initialUrl = "http://127.0.0.1:4180/", reverseAlbums = false, mutateCatalog = null, catalogSource = null, vtDuration = 140, heroIntervalMs = null } = {}) {
   const VOID_TAGS = new Set(["img", "input", "br", "hr", "meta", "link", "path"]);
   const errors = [];
   const timers = new Set();
@@ -499,6 +520,7 @@ async function bootQuietApp({ initialUrl = "http://127.0.0.1:4180/", reverseAlbu
       });
       this.style = new Proxy({
         setProperty(k, v) { self._styles.set(k, String(v)); self._syncStyleAttr(); },
+        getPropertyValue(k) { return self._styles.get(k) || ""; },
         removeProperty(k) { self._styles.delete(k); self._syncStyleAttr(); },
       }, {
         get(target, prop) {
@@ -916,7 +938,7 @@ async function bootQuietApp({ initialUrl = "http://127.0.0.1:4180/", reverseAlbu
     return `(function(__exports, __modules) {\n${transformed}\nObject.assign(__exports, { ${exported.join(", ")} });\n})(__modules["${modName}"] = {}, __modules);\n`;
   }
 
-  let catalogCode = await readFile(built("quiet/catalog.js"), "utf8");
+  let catalogCode = catalogSource ?? await readFile(built("quiet/catalog.js"), "utf8");
   if (reverseAlbums) catalogCode += "\nalbums.reverse();\n";
   if (mutateCatalog) catalogCode += `\n(${mutateCatalog.toString()})(albums, heroSlides);\n`;
 
@@ -1125,7 +1147,8 @@ test("regression #4: homepage hero auto-rotates original photos without captions
       assert.equal(firstImg.fetchPriority, "high");
 
       const slugs = doc.querySelectorAll(".catalog-item").map(el => el.dataset.slug);
-      assert.deepEqual(slugs, reverseAlbums ? ["singapore", "japan"] : ["japan", "singapore"]);
+      const expectedSlugs = Array.from(win.__modules["catalog.js"].albums, album => album.slug);
+      assert.deepEqual(slugs, expectedSlugs);
 
       // Automatic timer rotation advances across the expanded original-photo slides without clicks
       const seenSlides = new Set([firstImg.src]);
@@ -1232,5 +1255,118 @@ test("regression #5: Singapore 23-spread edition migrates legacy 22-spread readi
     assert.deepEqual(errors, []);
   } finally {
     cleanup();
+  }
+});
+
+test("standard albums/<slug>/album.json builds, versions, routes and renders without editing site code", async () => {
+  const repoRoot = fileURLToPath(new URL(".", import.meta.url));
+  const tempRoot = await mkdtemp(join(tmpdir(), "quiet-new-album-"));
+  try {
+    for (const dir of ["japan", "singapore", "homepage", "node_modules"]) {
+      await symlink(join(repoRoot, dir), join(tempRoot, dir));
+    }
+    const kyotoDir = join(tempRoot, "albums/kyoto");
+    await mkdir(join(kyotoDir, "spreads"), { recursive: true });
+    const coverBuf = await sharp({ create: { width: 768, height: 1024, channels: 3, background: "#231a16" } })
+      .webp({ quality: 90 }).toBuffer();
+    const backBuf = await sharp({ create: { width: 768, height: 1024, channels: 3, background: "#1a1412" } })
+      .png().toBuffer();
+    const spread1Buf = await sharp({ create: { width: 1536, height: 1024, channels: 3, background: "#2b211c" } })
+      .webp({ quality: 90 }).toBuffer();
+    const spread2Buf = await sharp({ create: { width: 1536, height: 1024, channels: 3, background: "#352822" } })
+      .png().toBuffer();
+    await writeFile(join(kyotoDir, "cover-front.webp"), coverBuf);
+    await writeFile(join(kyotoDir, "cover-back.png"), backBuf);
+    await writeFile(join(kyotoDir, "spreads/01.webp"), spread1Buf);
+    await writeFile(join(kyotoDir, "spreads/02.png"), spread2Buf);
+    await writeFile(join(kyotoDir, "album.json"), JSON.stringify({
+      id: "quiet-temples",
+      order: 3,
+      title: "Kyoto",
+      zh: "京都",
+      subtitle: "Quiet Temples",
+      year: 2027,
+      accent: "#C98A63",
+      surface: "#12100e",
+      intro: "沿着石板路穿过清晨的庭院。",
+      feature: "s02",
+      featurePosition: "60% center",
+      frontCover: "cover-front.webp",
+      backCover: "cover-back.png",
+      spreads: [
+        { id: "s01", title: "Stone Path", file: "spreads/01.webp" },
+        { id: "s02", title: "Moss Courtyard", file: "spreads/02.png" },
+      ],
+    }, null, 2));
+
+    const tempSite = join(tempRoot, "site");
+    await mkdir(tempSite, { recursive: true });
+    await cp(join(repoRoot, "homepage/index.html"), join(tempSite, "index.html"));
+    await cp(join(repoRoot, "homepage/quiet"), join(tempSite, "quiet"), { recursive: true });
+    await buildJourneys(tempRoot, tempSite);
+
+    // Static routes and bookmark redirect include the new album
+    assert.ok((await stat(join(tempSite, "journeys/kyoto/index.html"))).isFile());
+    assert.ok((await stat(join(tempSite, "journeys/kyoto/view/index.html"))).isFile());
+    const bookHtml = await readFile(join(tempSite, "book.html"), "utf8");
+    const script = bookHtml.match(/<script>([\s\S]+?)<\/script>/)[1];
+    let redirectTarget;
+    runInNewContext(script, { URLSearchParams, location: { search: "?book=quiet-temples", replace: u => { redirectTarget = u; } } });
+    assert.equal(redirectTarget, "/journeys/kyoto/view/");
+
+    // Built catalog and art files match dimensions, lossless WebP copy, and PNG->WebP conversion
+    const catalogSource = await readFile(join(tempSite, "quiet/catalog.js"), "utf8");
+    const { win, doc, wait, click, errors, cleanup } = await bootQuietApp({
+      initialUrl: "http://127.0.0.1:4180/#journeys",
+      catalogSource,
+    });
+    try {
+      const builtAlbums = win.__modules["catalog.js"].albums;
+      assert.deepEqual(Array.from(builtAlbums, a => a.slug), ["japan", "singapore", "kyoto"]);
+      const kyoto = builtAlbums[2];
+      assert.equal(kyoto.count, 2);
+      assert.equal(kyoto.pageCount, 6);
+      assert.equal(kyoto.feature, 2);
+      assert.equal(kyoto.year, 2027);
+      assert.equal("/" + kyoto.cover, kyoto.pages[0].src);
+      assert.ok(kyoto.pages[0].src.startsWith("/art/kyoto-cover."));
+      assert.ok((await readFile(join(tempSite, kyoto.pages[0].src))).equals(coverBuf), "clean WebP cover should not be recompressed");
+      assert.ok((await readFile(join(tempSite, kyoto.pages[1].src))).equals(spread1Buf), "clean WebP spread should not be recompressed");
+      const convertedMeta = await sharp(await readFile(join(tempSite, kyoto.pages[2].src))).metadata();
+      assert.deepEqual([convertedMeta.format, convertedMeta.width, convertedMeta.height], ["webp", 1536, 1024]);
+
+      // Homepage directory shows 3 albums and switches metadata dynamically
+      assert.deepEqual(doc.querySelectorAll(".catalog-item").map(el => el.dataset.slug), ["japan", "singapore", "kyoto"]);
+      click(doc.querySelector('.catalog-item[data-slug="kyoto"]'));
+      assert.match(doc.querySelector(".detail-meta").textContent, /2027.*2 Spreads/);
+      assert.match(doc.querySelector("footer").textContent, /© 2027/);
+
+      // Album page applies custom featurePosition, surface theme, and year
+      await win.__modules["main.js"].navigate("http://127.0.0.1:4180/journeys/kyoto/");
+      await wait(180);
+      assert.equal(doc.querySelector(".album-hero .feature")?.getAttribute("style"), "object-position:60% center");
+      assert.equal(doc.documentElement.style.getPropertyValue("--bg"), "#12100e");
+      assert.match(doc.querySelector(".description").textContent, /Vol\. 03/);
+      assert.match(doc.querySelector(".description").textContent, /2027.*2 Spreads/);
+
+      // Viewer opens cleanly with dynamic year and 2 spreads
+      await win.__modules["main.js"].navigate("http://127.0.0.1:4180/journeys/kyoto/view/#2");
+      await wait(120);
+      assert.match(doc.querySelector(".identity").textContent, /Vol\. 03.*2027/);
+      assert.equal(doc.querySelector(".status span").textContent, "02 / 2");
+      assert.equal(doc.querySelector(".status em").textContent, "Moss Courtyard");
+
+      // About page resets custom surface and dynamically reflects 3 albums
+      await win.__modules["main.js"].navigate("http://127.0.0.1:4180/about/");
+      await wait(180);
+      assert.equal(doc.documentElement._styles.has("--bg"), false);
+      assert.match(doc.querySelector(".about").textContent, /三段旅程，三本画册。/);
+      assert.match(doc.querySelector(".about").textContent, /京都《Quiet Temples》/);
+      assert.deepEqual(errors, []);
+    } finally {
+      cleanup();
+    }
+  } finally {
+    await rm(tempRoot, { recursive: true, force: true });
   }
 });

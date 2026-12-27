@@ -32,12 +32,21 @@ const nav = `<nav aria-label="网站导航">
   <a href="/about/">关于<small>About</small></a>
 </nav>`;
 const header = `<header class="topbar"><a class="mark" href="/" aria-label="首页"></a>${nav}</header>`;
-const footer = `<footer>${nav}<small>© 2026</small></footer>`;
+const latestYear = Math.max(2026, ...albums.map(album => Number.parseInt(album.year, 10) || 2026));
+const footer = `<footer>${nav}<small>© ${latestYear}</small></footer>`;
+const albumYear = album => album.year ?? 2026;
+const countZh = n => ["零", "一", "两", "三", "四", "五", "六", "七", "八", "九", "十"][n] || String(n);
+const setAlbumTheme = album => {
+  if (album?.accent) document.documentElement.style.setProperty("--accent", album.accent);
+  else document.documentElement.style.removeProperty("--accent");
+  if (album?.surface) document.documentElement.style.setProperty("--bg", album.surface);
+  else document.documentElement.style.removeProperty("--bg");
+};
 const info = album => `<h2>${album.title}</h2>
   <i class="rule"></i>
   <div class="subtitle">${album.zh} <b>·</b> <em>${album.subtitle}</em></div>
   <p>${album.intro}</p>
-  <small>2026 &nbsp; · &nbsp; ${album.count} Spreads</small>`;
+  <small>${albumYear(album)} &nbsp; · &nbsp; ${album.count} Spreads</small>`;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const normalizePath = pathname => {
@@ -107,7 +116,7 @@ function observeNav(signal) {
 
 function home(route, { signal, restoredState, closingSlug } = {}) {
   document.title = "Photographs · 摄影";
-  document.documentElement.style.removeProperty("--accent");
+  setAlbumTheme(null);
 
   const hashIndex = albums.findIndex(album => route.hash === "#" + album.slug);
   const closingIndex = closingSlug ? albums.findIndex(album => album.slug === closingSlug) : -1;
@@ -153,7 +162,7 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
         <i class="rule"></i>
         <div class="subtitle"><span class="detail-zh">${initialAlbum.zh}</span> <b>·</b> <em class="detail-sub">${initialAlbum.subtitle}</em></div>
         <p class="detail-intro">${initialAlbum.intro}</p>
-        <small class="detail-meta">2026 &nbsp; · &nbsp; ${initialAlbum.count} Spreads</small>
+        <small class="detail-meta">${albumYear(initialAlbum)} &nbsp; · &nbsp; ${initialAlbum.count} Spreads</small>
       </div>
     </div>
     <div class="stage-showcase">
@@ -248,7 +257,7 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
     $(".detail-zh").textContent = album.zh;
     $(".detail-sub").textContent = album.subtitle;
     $(".detail-intro").textContent = album.intro;
-    $(".detail-meta").innerHTML = `2026 &nbsp; · &nbsp; ${album.count} Spreads`;
+    $(".detail-meta").innerHTML = `${albumYear(album)} &nbsp; · &nbsp; ${album.count} Spreads`;
     if (!reduced.matches) {
       stageDetail.getAnimations().forEach(a => a.cancel());
       stageDetail.animate(
@@ -481,15 +490,16 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
 function albumPage(route, { signal, restoredState } = {}) {
   const { book, next } = route;
   document.title = book.title + " · " + book.subtitle;
-  document.documentElement.style.setProperty("--accent", book.accent);
+  setAlbumTheme(book);
   currentStageSlug = book.slug;
   const { position } = saved(book);
   const resume = position > 0 && position <= book.count
     ? `<a class="resume" href="${book.path}view/#${position}">从第 ${position} 页继续</a>` : "";
   const fallbackNext = next || albums[0];
   const nextFeature = fallbackNext?.featurePage ? mediaSrc(fallbackNext.featurePage) : "";
+  const featurePos = book.featurePosition ? ` style="object-position:${book.featurePosition}"` : "";
   app.innerHTML = `<section class="album-hero" data-slug="${book.slug}">
-    <img class="feature" src="${mediaSrc(book.featurePage)}" alt="${book.featurePage.title}" fetchpriority="high" decoding="async">
+    <img class="feature"${featurePos} src="${mediaSrc(book.featurePage)}" alt="${book.featurePage.title}" fetchpriority="high" decoding="async">
     <a class="back" href="/#${book.slug}">${arrow("left")} 旅程</a>
     <div class="description"><small>${volume(book)}</small>${info(book)}</div>
     <div class="start"><a href="${book.path}view/">开始观看 ${arrow()}</a>${resume}</div>
@@ -558,22 +568,24 @@ function albumPage(route, { signal, restoredState } = {}) {
 
 function about({ signal, restoredState } = {}) {
   document.title = "关于 · Photographs";
-  document.documentElement.style.removeProperty("--accent");
+  setAlbumTheme(null);
   const aboutPage = findSpread(...ABOUT_SPREAD)?.page
     || albums.find(a => a.featurePage)?.featurePage
     || albums[0]?.pages?.[0];
   const aboutStyle = aboutPage ? ` style="background-image:url('${mediaSrc(aboutPage)}')"` : "";
+  const summary = `${countZh(albums.length)}段旅程，${countZh(albums.length)}本画册。`
+    + albums.map(a => `${a.zh}《${a.subtitle}》，${a.intro}`).join("");
   app.innerHTML = `${header}
     <section class="about-image"${aboutStyle}>
       <h1>从亮灯的街道，一路走到海边。</h1>
     </section>
     <section class="about">
       <div><small>About</small><h2>关于画册</h2>
-        <p>两段旅程，两本画册。《After the Lights》沿着日本的铁路线，从城市走到海边。《Between facades》穿过新加坡的街巷，在海湾等天色暗下来。</p>
+        <p>${summary}</p>
       </div>
-      <div><small>Creative process</small><h2>AI 辅助创作声明</h2>
-        <p>画册以旅行摄影作品为参考，使用 ImageGen 辅助创作。画面细节可能与原始照片有所不同。</p>
-        <p lang="en">The designed pages use photographic references and ImageGen. Details may differ from their photographic references.</p>
+      <div><small>Creative process</small><h2>制作说明</h2>
+        <p>每本画册保留各自独立的视觉排版与节奏，由旅行摄影作品整理制作并共用同一套平面跨页观看器。</p>
+        <p lang="en">Each edition carries its own layout and visual language, arranged from travel photographs in a shared spread viewer.</p>
       </div>
     </section>${footer}`;
   observeNav(signal);
@@ -587,7 +599,7 @@ function mountRoute(route, options = {}) {
   currentRoute = route;
 
   if (route.kind === "viewer") {
-    document.documentElement.style.setProperty("--accent", route.book.accent);
+    setAlbumTheme(route.book);
     currentStageSlug = route.book.slug;
     viewer(route.book, route.next, { signal, navigate });
   } else if (route.kind === "album") {

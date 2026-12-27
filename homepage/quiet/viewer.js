@@ -30,7 +30,7 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
     <aside class="panel">
       <div class="tools">${indexLink}${gallery}${expand}<button class="close" aria-label="关闭侧栏">×</button></div>
       <div class="identity">
-        <small>${volume(book)} &nbsp; / &nbsp; 2026</small>
+        <small>${volume(book)} &nbsp; / &nbsp; ${book.year ?? 2026}</small>
         <h1>${book.title}</h1><i class="rule"></i>
         <div>${book.zh}</div><em>${book.subtitle}</em>
       </div>
