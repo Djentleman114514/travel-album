@@ -1,4 +1,3 @@
-// Finished local photobooks and one remaining sample volume.
 export const books = [
   {
     id: "after-the-lights",
@@ -9,14 +8,9 @@ export const books = [
     accent: "#8FB8DE",
     feature: "new-45-crossing-at-night-wide",
     intro: "从东京的霓虹灯下出发，沿着铁轨走向海边。",
-    paper: "#4b4453",
-    ink: "#b0a8b9",
-    height: 0.91,
-    thickness: 1.08,
     cover: "japan-book-art-edition/dist/assets/pages/cover-right.webp",
     reader: "/journeys/japan/view/",
     pageCount: 108,
-    description: "Japan, August 2026",
   },
   {
     id: "between-facades",
@@ -27,24 +21,9 @@ export const books = [
     accent: "#7FB5A8",
     feature: "s07",
     intro: "穿过骑楼下的阴影，看暮色一点点漫过海湾。",
-    paper: "#e6dcc7",
-    ink: "#21534d",
-    height: 0.78,
-    thickness: 0.94,
     cover: "albums/singapore/assets/pages/cover-right.webp",
     reader: "/journeys/singapore/view/",
     pageCount: 48,
-    description: "Singapore, March 2026",
-  },
-  {
-    id: "book-03",
-    title: "Book 03",
-    paper: "#d34530",
-    ink: "#171916",
-    height: 0.6,
-    thickness: 1,
-    pages: [],
-    description: "示例书 · 暂无内容",
   },
 ];
 

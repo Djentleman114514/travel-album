@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import sharp from "sharp";
 import { books, bookUrl, sortJourneys } from "./homepage/books.js";
-import { restoreOrder } from "./homepage/shelf-order.js";
 import { fonts, versionQuietBundle } from "./scripts/build-journeys.mjs";
 import { runInNewContext } from "node:vm";
 
@@ -89,23 +88,25 @@ test("Japan keeps the photo layouts and published spreads in reading order", asy
   }
 });
 
-test("saved arrangements ignore stale IDs and duplicates, appending newly added books", () => {
-  const ids = ["a", "b", "c", "new"];
-  const saved = ["removed", "c", "c", null, "a", { id: "b" }];
-  assert.deepEqual(restoreOrder(ids, saved), ["c", "a", "b", "new"]);
-  assert.deepEqual(ids, ["a", "b", "c", "new"]);
-  assert.deepEqual(saved, ["removed", "c", "c", null, "a", { id: "b" }]);
-});
-
-test("absent or malformed saved arrangements retain the catalog order", () => {
-  for (const saved of [null, undefined, false, 12, "c,a,b", { a: 1 }, []]) {
-    assert.deepEqual(restoreOrder(["a", "b", "c"], saved), ["a", "b", "c"]);
-  }
-  assert.deepEqual(restoreOrder([], ["removed"]), []);
-});
-
 const deployed = new URL("site/", import.meta.url);
 const built = path => new URL(path.replace(/^\//, ""), deployed);
+
+test("each journey opens its configured feature and accounts for both covers", async () => {
+  const { albums } = await import("./site/quiet/catalog.js");
+  for (const book of sortJourneys(books)) {
+    const album = albums.find(item => item.slug === book.slug);
+    assert.equal(album.pages[album.feature].id, book.feature);
+    assert.equal(album.count * 2 + 2, book.pageCount);
+  }
+});
+
+test("published scripts come from the shared viewer and generated catalog", async () => {
+  const files = await readdir(deployed, { recursive: true });
+  const scripts = files.filter(file => file.endsWith(".js")).map(file => file.split(sep).join("/"));
+  const source = await readdir(new URL("homepage/quiet/", import.meta.url), { recursive: true });
+  const expected = source.filter(file => file.endsWith(".js")).map(file => "quiet/" + file.split(sep).join("/"));
+  assert.deepEqual(scripts.sort(), [...expected, "quiet/catalog.js"].sort());
+});
 
 test("entry points and their local modules and styles resolve in the built site", async () => {
   for (const filename of [
@@ -143,7 +144,7 @@ test("former album roots contain only redirect pages and the artwork used by the
       .map(src => src.slice(directory.length + 2));
     assert.deepEqual(files.sort(), ["index.html", ...images].sort());
   }
-  for (const file of ["book.js", "book.css", "books.js", "shelf-order.js"]) {
+  for (const file of ["book.css", "collection.css"]) {
     await assert.rejects(stat(built(file)), { code: "ENOENT" });
   }
 });

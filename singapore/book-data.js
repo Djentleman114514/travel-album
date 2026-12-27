@@ -4,7 +4,6 @@ window.PHOTOBOOK = {
   "title": "Between facades",
   "pageWidth": 768,
   "pageHeight": 1024,
-  "faithfulDisplay": true,
   "frontCover": {
     "file": "cover-right.webp",
     "alt": "深绿书布底上的星耀樟宜玻璃穹顶与雨漩涡完整竖幅，上方横排书名 Between facades / 新加坡 · SINGAPORE 2026。"
