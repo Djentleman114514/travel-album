@@ -22,7 +22,7 @@ test("Singapore packages exactly the accepted sequence and all 48 leaf faces", a
   assert.equal(book.backCover.file, "cover-left.webp");
   assert.deepEqual(Array.from(book.spreads, x => x.id), [
     "s02", "s03", "s03b", "s04", "s04b", "s05", "s06", "s06b", "s07", "s07b", "s08a", "s08",
-    "s09", "s10", "s10b", "s11", "s12", "s13", "s14", "s15", "s16", "s17", "s18",
+    "s17", "s09", "s10", "s10b", "s11", "s12", "s13", "s14", "s15", "s16", "s18",
   ]);
   const faces = [book.frontCover, ...Array.from(book.spreads).flatMap(x => [x.left, x.right]), book.backCover];
   assert.equal(new Set(faces.map(x => x.file)).size, 48);
@@ -1126,6 +1126,33 @@ test("regression #4: rendering both album orders keeps hero slides and about bac
   }
 });
 
+test("Singapore resumes the same photos after moving Little India Arcade next to Serangoon Road", async () => {
+  const { win, cleanup } = await bootQuietApp();
+  try {
+    const { saved, saveReading } = win.__modules["shared.js"];
+    const book = win.__modules["catalog.js"].albums.find(b => b.slug === "singapore");
+    const key = "singapore-reading";
+    for (const count of [22, 23]) {
+      const offset = 23 - count;
+      const seen = [12, 13, 21, 22, 23].map(n => n - offset);
+      for (const [old, id] of [[12, "s08"], [13, "s09"], [21, "s16"], [22, "s17"], [23, "s18"]]) {
+        win.localStorage.setItem(key, JSON.stringify({ count, seen, position: old - offset }));
+        const record = saved(book);
+        assert.equal(book.pages[record.position].id, id);
+        assert.deepEqual(Array.from(record.seen), [12, 14, 22, 13, 23]);
+        assert.equal(saved(book).position, record.position);
+      }
+      win.localStorage.setItem(key, JSON.stringify({ count, seen, position: count + 1 }));
+      assert.equal(saved(book).position, 24);
+    }
+    saveReading(book, 13, new Set([12, 13]));
+    assert.equal(saved(book).position, 13);
+    assert.deepEqual(Array.from(saved(book).seen), [12, 13]);
+  } finally {
+    cleanup();
+  }
+});
+
 test("regression #5: Singapore 23-spread edition migrates legacy 22-spread reading progress once and scopes portrait focal point", async () => {
   const { win, doc, wait, errors, cleanup } = await bootQuietApp({
     initialUrl: "http://127.0.0.1:4180/",
@@ -1147,8 +1174,10 @@ test("regression #5: Singapore 23-spread edition migrates legacy 22-spread readi
     assert.match(css, /\.album-hero\[data-slug="singapore"\]\s+\.feature\s*\{\s*object-position:\s*90%\s+center;/);
 
     // Persisted record is migrated and idempotent on subsequent reads (never double-shifted)
-    assert.deepEqual(plain(saved({ slug: "singapore", count: 23 })), { position: 9, seen: [1, 2, 4, 9, 23], count: 23 });
-    assert.deepEqual(plain(saved({ slug: "singapore", count: 23 })), { position: 9, seen: [1, 2, 4, 9, 23], count: 23 });
+    const book = { slug: "singapore", count: 23 };
+    const expected = { position: 9, seen: [1, 2, 4, 9, 23], count: 23, orderVersion: 2 };
+    assert.deepEqual(plain(saved(book)), expected);
+    assert.deepEqual(plain(saved(book)), expected);
 
     // Japan progress is unaffected
     win.localStorage.setItem("japan-reading", JSON.stringify({ position: 14, seen: [1, 14] }));

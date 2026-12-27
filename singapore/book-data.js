@@ -155,15 +155,27 @@ window.PHOTOBOOK = {
       }
     },
     {
+      "id": "s17",
+      "title": "Through Little India Arcade",
+      "left": {
+        "file": "s17-left.webp",
+        "alt": "暖黄色 Little India Arcade 拱门入口与门廊深处的店铺行人。"
+      },
+      "right": {
+        "file": "s17-right.webp",
+        "alt": "暖黄色右页下方横排四块深绿与姜黄相间的花砖，米白菱形里嵌着红绿四角星。"
+      }
+    },
+    {
       "id": "s09",
       "title": "Ropes and ships off Sentosa",
       "left": {
         "file": "s09-left.webp",
-        "alt": "海滩近处粗麻绳与铁链细节，左下标「圣淘沙 / SENTOSA」。"
+        "alt": "海滩上的粗麻绳与铁链，左下标「圣淘沙 / SENTOSA」。右侧接入工程船照片的船头与吊臂。"
       },
       "right": {
         "file": "s09-right.webp",
-        "alt": "暖金色云层下的海面工程船与远方船影。"
+        "alt": "暖金色云层下，工程船的吊臂横过海面，远处可见几艘船。大幅照片从右页延伸到左页。"
       }
     },
     {
@@ -260,18 +272,6 @@ window.PHOTOBOOK = {
       "right": {
         "file": "s16-right.webp",
         "alt": "树冠环抱中的植物园白色八角凉亭。"
-      }
-    },
-    {
-      "id": "s17",
-      "title": "Through Little India Arcade",
-      "left": {
-        "file": "s17-left.webp",
-        "alt": "暖黄色 Little India Arcade 拱门入口与门廊深处的店铺行人。"
-      },
-      "right": {
-        "file": "s17-right.webp",
-        "alt": "暖黄色右页下方横排四块深绿与姜黄相间的花砖，米白菱形里嵌着红绿四角星。"
       }
     },
     {

@@ -98,22 +98,30 @@ export function predecode(url, priority = "") {
   return entry.promise;
 }
 
+export function saveReading(book, position, seen) {
+  const record = { position, seen: [...seen], count: book.count };
+  if (book.slug === "singapore") record.orderVersion = 2;
+  try { localStorage.setItem(book.slug + "-reading", JSON.stringify(record)); } catch {}
+  return record;
+}
+
 export function saved(book) {
   const key = book.slug + "-reading";
   try {
     const value = JSON.parse(localStorage.getItem(key));
     if (Array.isArray(value?.seen)) {
       const count = book.count;
-      // Migrate legacy 22-spread Singapore progress after inserting s03b at spread #3.
-      if (book.slug === "singapore" && count === 23 && (!value.count || value.count === 22)) {
-        const shift = n => (Number.isInteger(n) && n >= 3 && n <= 23 ? n + 1 : n);
-        const migrated = {
-          position: Math.max(0, Math.min(count + 1, shift(Number(value.position) || 0))),
-          seen: [...new Set(value.seen.map(shift).filter(n => Number.isInteger(n) && n >= 1 && n <= count))],
-          count,
+      const oldCount = value.count || 22;
+      if (book.slug === "singapore" && count === 23 && !value.orderVersion && [22, 23].includes(oldCount)) {
+        // Apply the s03b insertion first, then move Little India Arcade from #22 to #13.
+        const shift = n => {
+          if (oldCount === 22 && n >= 3) n++;
+          if (n === 22) return 13;
+          return n >= 13 && n < 22 ? n + 1 : n;
         };
-        try { localStorage.setItem(key, JSON.stringify(migrated)); } catch {}
-        return migrated;
+        const position = Math.max(0, Math.min(count + 1, shift(Number(value.position) || 0)));
+        const seen = value.seen.filter(n => Number.isInteger(n) && n >= 1 && n <= oldCount);
+        return saveReading(book, position, new Set(seen.map(shift)));
       }
       return value;
     }

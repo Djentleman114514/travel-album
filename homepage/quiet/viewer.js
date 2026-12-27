@@ -1,6 +1,6 @@
 import {
   $, app, arrow, compactMedia, contents, expandIcon, getDecodedClone,
-  gridIcon, isMobileMedia, mediaSrc, pad, predecode, reduced, saved, volume,
+  gridIcon, isMobileMedia, mediaSrc, pad, predecode, reduced, saved, saveReading, volume,
 } from "./shared.js";
 import { gestures } from "./gestures.js";
 
@@ -314,11 +314,7 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
       $(".covers [aria-current=page]")?.removeAttribute("aria-current");
     } else if (isActiveView()) {
       if (n > 0 && n <= count) seen.add(n);
-      if (n > 0) {
-        try {
-          localStorage.setItem(book.slug + "-reading", JSON.stringify({ position: n, seen: [...seen], count }));
-        } catch {}
-      }
+      if (n > 0) saveReading(book, n, seen);
       if (normalizePath(location.pathname) === viewerPath) {
         history.replaceState(history.state, "", n ? "#" + n : viewerPath);
       }
