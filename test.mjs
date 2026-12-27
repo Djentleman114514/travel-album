@@ -1175,6 +1175,10 @@ test("regression #4: homepage hero auto-rotates original photos without captions
       await wait(200);
       const aboutStyle = doc.querySelector(".about-image")?.getAttribute("style") || "";
       assert.match(aboutStyle, /background-image:url\(['"][^'"]+\.webp[^'"]*['"]\)/);
+      assert.equal(doc.querySelectorAll(".about > div").length, 1);
+      const aboutText = doc.querySelector(".about")?.textContent || "";
+      assert.match(aboutText, /关于画册/);
+      assert.doesNotMatch(aboutText, /AI|ImageGen|Creative process|制作说明|声明/i);
       assert.deepEqual(errors, []);
     } finally {
       cleanup();

@@ -583,10 +583,6 @@ function about({ signal, restoredState } = {}) {
       <div><small>About</small><h2>关于画册</h2>
         <p>${summary}</p>
       </div>
-      <div><small>Creative process</small><h2>制作说明</h2>
-        <p>每本画册保留各自独立的视觉排版与节奏，由旅行摄影作品整理制作并共用同一套平面跨页观看器。</p>
-        <p lang="en">Each edition carries its own layout and visual language, arranged from travel photographs in a shared spread viewer.</p>
-      </div>
     </section>${footer}`;
   observeNav(signal);
   window.scrollTo({ top: restoredState?.scrollY ?? 0, behavior: "instant" });

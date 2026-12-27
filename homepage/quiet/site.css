@@ -322,17 +322,15 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
 .next-journey .arrow { margin-left: auto; }
 .about-image { height: 55svh; }
 .about-image h1 { font: 600 clamp(16px,2.5vw,44px) var(--zh); letter-spacing: .12em; }
-.about { display: grid; grid-template-columns: 1fr 1fr; gap: 8vw; line-height: 2.2; max-width: 1400px; margin: auto; }
+.about { line-height: 2.2; max-width: 860px; margin: auto; }
 .about h2 { margin: 12px 0; }
 .about p { color: #d0c9ba; }
-.about [lang=en] { font: italic 400 23px/1.4 var(--serif); margin-top: 18px; }
 
 @media (min-width: 1500px) { .tiles { grid-template-columns: repeat(4, minmax(0,1fr)); } }
 @media (max-width: 850px) {
   .tiles { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 25px 16px; }
   .tile span { gap: 8px; }
   .tile em { font-size: 17px; }
-  .about { grid-template-columns: 1fr; }
 }
 @media (max-width: 700px) and (orientation: portrait) {
   .topbar { height: 74px; }
