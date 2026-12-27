@@ -2,6 +2,8 @@
 
 首页轮换五张完整跨页，向下滚动可依次打开日本《After the Lights》和新加坡《Between facades》。两本画册各有目录，共用平面跨页观看器。旧书签自动跳转到新版。
 
+新加坡改版的素材索引、设计偏好和验收步骤见[新加坡画册交接文档](docs/SINGAPORE_HANDOFF.md)。
+
 ## 本地运行
 
 使用 Node.js 22.12+、npm 和 Python 3.9+。在仓库根目录运行以下命令。
