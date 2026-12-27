@@ -8,3 +8,11 @@
 - 路径相对 `public/`。优先读取章节的 `artwork`，未指定时使用 `assets/spreads/<id>.png`。正文使用完整跨页，历史左右分图不参与构建。
 - `source-assets/` 为制作素材。不要将原片、工作文件和生成日志放进站点。
 - 观看器和手势由 `../homepage/quiet/` 统一维护。详见 [AGENTS.md](../AGENTS.md)。
+
+## 原片排版版次
+
+本分支的 53 个完整跨页均在 `public/assets/spreads/`。42 个 WebP 直接发布，11 个 PNG 在构建时转换为 Q90 WebP。封面、封底和历史左右分图没有替换。第 29–36 跨页使用已有的《你的名字》专题素材，其中的对照图和字幕保留原样。
+
+从仓库构建站点不依赖私人原片。需要编辑排版时，查看 [版式与素材编号](../scripts/japan-layout/layout.mjs)、[图案和题字](../scripts/japan-layout/imprints.mjs) 和 [六张基准跨页](../scripts/japan-layout/margins.mjs)。排版坐标为 1536 × 1024，制作时按两倍尺寸合成，使用本机 Baskerville 与 Hiragino Mincho ProN 字体。
+
+仅制作机上保存了排版所需的 `.local-workspace/japan-source/public/originals.json`、`originals/` 和第 50 页的 `.work/japan-photo/wires.png`。在仓库根目录执行 `node scripts/japan-layout/export.mjs 12 13` 可按正文页码导出指定跨页，省略页码则导出全部。导出程序校验摄影区域，向 `.work/japan-layout/masters/` 写入无损母版，向 `.work/japan-layout/spreads/` 写入发布尺寸的候选图。它不会覆盖正式资源。只将确认后的成品按同名文件更新到 `japan/public/assets/spreads/`。

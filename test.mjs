@@ -62,8 +62,19 @@ test("published albums and bookmarks resolve only to the shared viewer", async (
   }
 });
 
-test("Japan uses the approved chapter artwork, covers and retained spreads", async () => {
+test("Japan keeps the photo layouts and published spreads in reading order", async () => {
   const { books: [book] } = await import("./japan/src/books.js");
+  const { plan } = await import("./scripts/japan-layout/layout.mjs");
+  assert.deepEqual(Object.keys(plan), book.chapters.map(chapter => chapter.id));
+  const originals = Object.values(plan).flatMap(spread => spread.images.map(image => image.id));
+  assert.equal(originals.length, 55);
+  assert.equal(new Set(originals).size, 55);
+  for (const chapter of book.chapters) {
+    const name = chapter.artwork || `assets/spreads/${chapter.id}.png`;
+    const meta = await sharp(fileURLToPath(new URL("japan/public/" + name, import.meta.url))).metadata();
+    assert.deepEqual([meta.width, meta.height], [1536, 1024], name);
+    assert.ok(!meta.exif && !meta.xmp && !meta.iptc, `Unexpected photo metadata in ${name}`);
+  }
   const replacements = book.chapters.filter(item => item.id.startsWith("new-"));
   assert.equal(replacements.length, 42);
   assert.equal(book.frontCover, "assets/pages/cover-right.webp");
