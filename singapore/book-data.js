@@ -67,7 +67,7 @@ window.PHOTOBOOK = {
       },
       "right": {
         "file": "s04b-right.webp",
-        "alt": "哈芝巷右侧黄黑店面立面与暖灰粉墙留白。"
+        "alt": "哈芝巷黄黑店面旁，纸面上悬着一块唱片形圆招牌，写着「HAJI LANE / SINGAPORE」。"
       }
     },
     {
@@ -75,7 +75,7 @@ window.PHOTOBOOK = {
       "title": "Crossing at North Bridge Road",
       "left": {
         "file": "s05-left.webp",
-        "alt": "傍晚街口斑马线上成群行人穿过骑楼街角。"
+        "alt": "傍晚，行人沿斑马线穿过骑楼街角。照片下方排着六道砖红色斜纹和「街口 / CROSSING」。"
       },
       "right": {
         "file": "s05-right.webp",
@@ -199,7 +199,7 @@ window.PHOTOBOOK = {
       },
       "right": {
         "file": "s11-right.webp",
-        "alt": "深蓝色夜幕下的海平线与远岸点点灯火，与左图真实海平线齐平。"
+        "alt": "夜色里远岸的灯火与左图海平线齐平。浅雾蓝纸面上，橙色落日与波纹旁标出两张照片的拍摄时间「19:18 — 19:44」。"
       }
     },
     {
@@ -207,11 +207,11 @@ window.PHOTOBOOK = {
       "title": "Fireworks over Central Beach",
       "left": {
         "file": "s12-left.webp",
-        "alt": "Central Beach Bazaar 招牌上方升起成排白色与红色烟花光束。"
+        "alt": "Central Beach Bazaar 招牌上方升起成排烟花，照片上方的暖杏色纸面上印着三朵放射状烟花。"
       },
       "right": {
         "file": "s12-right.webp",
-        "alt": "更高处夜空中绽放的大簇金橙色烟花。"
+        "alt": "金橙色烟花在夜空中绽开，照片下方写着「烟花 / FIREWORKS」。"
       }
     },
     {
@@ -243,11 +243,11 @@ window.PHOTOBOOK = {
       "title": "Road signs and a quiet lizard",
       "left": {
         "file": "s15-left.webp",
-        "alt": "左下方的小幅照片中，校园环岛旁的蓝绿路牌指向 University Town。"
+        "alt": "校园环岛旁，蓝色路牌指向 University Town。照片上方印着深绿的「SLOW」和三道向右的黄色箭纹。"
       },
       "right": {
         "file": "s15-right.webp",
-        "alt": "巨蜥伏在砂石步道的落叶旁，照片铺满右页。"
+        "alt": "巨蜥伏在砂石步道的落叶旁。竖幅照片四周留有浅灰绿色纸边，底边与左图对齐。"
       }
     },
     {
@@ -279,7 +279,7 @@ window.PHOTOBOOK = {
       "title": "The green path at Fort Canning",
       "left": {
         "file": "s18-left.webp",
-        "alt": "深林绿左页安静留白。"
+        "alt": "深绿色纸面左上垂下两枝绿叶，左下写着「福康宁 / FORT CANNING」。"
       },
       "right": {
         "file": "s18-right.webp",
