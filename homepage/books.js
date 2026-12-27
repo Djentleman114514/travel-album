@@ -12,8 +12,9 @@ export const books = [
     paper: "#4b4453",
     ink: "#b0a8b9",
     height: 0.91,
+    thickness: 1.08,
     cover: "japan-book-art-edition/dist/assets/pages/cover-right.webp",
-    reader: "japan-book-art-edition/dist/index.html",
+    reader: "/journeys/japan/view/",
     pageCount: 108,
     description: "Japan, August 2026",
   },
@@ -29,8 +30,9 @@ export const books = [
     paper: "#e6dcc7",
     ink: "#21534d",
     height: 0.78,
+    thickness: 0.94,
     cover: "albums/singapore/assets/pages/cover-right.webp",
-    reader: "albums/singapore/index.html",
+    reader: "/journeys/singapore/view/",
     pageCount: 46,
     description: "Singapore, March 2026",
   },
@@ -40,18 +42,14 @@ export const books = [
     paper: "#d34530",
     ink: "#171916",
     height: 0.6,
+    thickness: 1,
     pages: [],
     description: "示例书 · 暂无内容",
   },
 ];
 
 export function bookUrl(id) {
-  return `book.html?book=${encodeURIComponent(id)}`;
-}
-
-export function selectedBook(search) {
-  const id = new URLSearchParams(search).get("book");
-  return books.find((book) => book.id === id) ?? null;
+  return books.find(book => book.id === id)?.reader ?? "/#journeys";
 }
 
 export function sortJourneys(items) {

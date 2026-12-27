@@ -1,32 +1,10 @@
-# 日本旅行相册子项目
+# After the Lights · 日本旅行相册
 
-这是整站中的一本摄影相册，使用 Vite、Three.js 和 Quick FlipBook 构建。网站首页是仓库根目录的书架；不要把本子目录单独设成线上网站根目录。
+本目录保存画册清单与素材。开发和测试统一使用[仓库根目录](../README.md)的命令。先运行 `npm run build`，再运行 `npm test` 和 `python3 serve.py --no-browser`。
 
-## 本地运行
+[相册目录](http://127.0.0.1:4180/journeys/japan/) · [从封面开始](http://127.0.0.1:4180/journeys/japan/view/) · [第 14 跨页](http://127.0.0.1:4180/journeys/japan/view/#14)
 
-```sh
-npm install
-npm run dev
-```
-
-## 构建
-
-```sh
-npm run build
-```
-
-静态构建文件会生成在 `dist/` 目录中。
-
-## 部署到 Vercel
-
-网站统一从仓库根目录构建与部署。运行 `npm run build` 会调用本子项目的 Vite 构建，并将结果放入 `dist/`，再由根目录的 `build-site.mjs` 组装到网站发布目录。
-
-## 相册内容
-
-章节数据位于 `src/books.js`。相册使用 `public/assets/spreads/` 中的跨页作品图，以及 `public/assets/pages/` 中的页面图片。可以在对应目录添加图片，并更新章节数据来扩展相册。
-
-已发布的相册包含设计完成的作品图，不包含原始照片。
-
-## 许可证
-
-第三方依赖的声明和许可证文本见 `THIRD_PARTY_NOTICES.md` 与 `THIRD_PARTY_LICENSES/`。项目模板许可证见 `LICENSE-template`。
+- `src/books.js` 中的 `frontCover` 和 `backCover` 指定封面、封底，`chapters` 决定正文顺序。
+- 路径相对 `public/`。优先读取章节的 `artwork`，未指定时使用 `assets/spreads/<id>.png`。正文使用完整跨页，历史左右分图不参与构建。
+- `source-assets/` 为制作素材。不要将原片、工作文件和生成日志放进站点。
+- 观看器和手势由 `../homepage/quiet/` 统一维护。详见 [AGENTS.md](../AGENTS.md)。

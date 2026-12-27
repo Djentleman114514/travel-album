@@ -14,8 +14,12 @@ function writeHashedArt(site, stem, buffer) {
   return "/art/" + file;
 }
 
-function versionExisting(site, publicPath) {
-  const bytes = readFileSync(join(site, publicPath.replace(/^\//, "")));
+function publishWebp(site, source, relative) {
+  const bytes = readFileSync(join(source.root, relative));
+  const publicPath = source.base + "/" + relative;
+  const file = join(site, publicPath);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, bytes);
   return `${publicPath}?v=${hashBytes(bytes)}`;
 }
 
@@ -45,25 +49,25 @@ export function fonts(root, site) {
   }
 }
 
-// Use the reader manifests exclusively. Unreferenced drafts may share a filename stem.
-async function pagesFor(book, edition, site) {
-  const base = "/" + dirname(book.reader);
-  const pages = [{ title: "封面", src: versionExisting(site, "/" + book.cover) }];
-  if (book.slug === "japan") {
+// Publish only the covers and spreads the current manifest actually uses.
+async function pagesFor(book, source, site) {
+  const { edition } = source;
+  const coverPath = cover => edition.chapters ? cover : "assets/pages/" + cover.file;
+  const pages = [{ title: "封面", src: publishWebp(site, source, coverPath(edition.frontCover)) }];
+  if (edition.chapters) {
     for (const { id, artwork, title } of edition.chapters) {
       const rel = artwork || "assets/spreads/" + id + ".png";
       if (rel.endsWith(".png")) {
-        const buffer = await sharp(join(site, base, rel))
+        const buffer = await sharp(join(source.root, rel))
           .webp({ quality: 90, effort: 6 })
           .toBuffer();
         pages.push({ id, title, src: writeHashedArt(site, "japan-" + id, buffer) });
       } else {
-        pages.push({ id, title, src: versionExisting(site, base + "/" + rel) });
+        pages.push({ id, title, src: publishWebp(site, source, rel) });
       }
     }
-    pages.push({ title: "封底", src: versionExisting(site, base + "/" + edition.pages.at(-1)) });
   } else {
-    const input = file => join(site, base, "assets/pages", file);
+    const input = file => join(source.root, "assets/pages", file);
     for (const { id, title, left, right } of edition.spreads) {
       const buffer = await sharp({ create: { width: 1536, height: 1024, channels: 3, background: "#000" } })
         .composite([{ input: input(left.file), left: 0, top: 0 }, { input: input(right.file), left: 768, top: 0 }])
@@ -71,9 +75,9 @@ async function pagesFor(book, edition, site) {
         .toBuffer();
       pages.push({ id, title, src: writeHashedArt(site, id, buffer) });
     }
-    pages.push({ title: "封底", src: versionExisting(site, base + "/assets/pages/" + edition.backCover.file) });
   }
 
+  pages.push({ title: "封底", src: publishWebp(site, source, coverPath(edition.backCover)) });
   await Promise.all(pages.map(async (page, i) => {
     const sourcePath = join(site, page.src.split("?")[0]);
     const [mobileBuffer, thumbBuffer] = await Promise.all([
@@ -148,18 +152,32 @@ export async function buildJourneys(root, site) {
   mkdirSync(join(site, "art"));
   const context = { window: {} };
   runInNewContext(readFileSync(join(root, "singapore/book-data.js"), "utf8"), context);
-  const data = { japan: editions[0], singapore: context.window.PHOTOBOOK };
+  const sources = {
+    japan: { root: join(root, "japan/public"), base: "/japan-book-art-edition/dist", edition: editions[0] },
+    singapore: { root: join(root, "singapore"), base: "/albums/singapore", edition: context.window.PHOTOBOOK },
+  };
   const albums = [];
   const routes = ["about", "journeys"];
   for (const book of sortJourneys(books)) {
-    const edition = data[book.slug];
-    const pages = await pagesFor(book, edition, site);
+    const source = sources[book.slug];
+    const pages = await pagesFor(book, source, site);
     const feature = pages.findIndex(page => page.id === book.feature);
     if (feature < 1) throw new Error("Missing feature spread for " + book.slug);
     const path = "/journeys/" + book.slug + "/";
-    albums.push({ ...book, feature, pages, path, subtitle: edition.title, count: pages.length - 2 });
+    albums.push({ ...book, feature, pages, path, subtitle: source.edition.title, count: pages.length - 2 });
     routes.push(path, path + "view");
+    // Old bookmarks lead straight to the shared viewer.
+    writeFileSync(join(site, source.base, "index.html"),
+      `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${book.reader}"><a href="${book.reader}">打开相册</a>\n`);
   }
+  const destinations = albums.map(({ id, reader }) => [id, reader]);
+  writeFileSync(join(site, "book.html"), `<!doctype html><meta charset="utf-8">
+<a href="/#journeys">返回旅程</a>
+<script>
+  const albums = new Map(${JSON.stringify(destinations)});
+  const id = new URLSearchParams(location.search).get("book");
+  location.replace(albums.get(id) || "/#journeys");
+</script>\n`);
   writeFileSync(join(site, "quiet/catalog.js"), "export const albums = " + JSON.stringify(albums) + ";\n");
   versionQuietBundle(site, routes);
 }

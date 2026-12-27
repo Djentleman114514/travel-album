@@ -1,6 +1,6 @@
 # Quiet Light · 旅行摄影画册
 
-首页轮换五张完整跨页，向下滚动可依次打开日本《After the Lights》和新加坡《Between facades》。每本画册有独立的目录和观看器。旧版阅读器仍可通过原链接访问。
+首页轮换五张完整跨页，向下滚动可依次打开日本《After the Lights》和新加坡《Between facades》。两本画册各有目录，共用平面跨页观看器。旧书签自动跳转到新版。
 
 ## 本地运行
 
@@ -23,14 +23,13 @@ npm run dev
 ## 素材和构建
 
 - `homepage/books.js` 定义相册顺序、入口、代表跨页 ID 和配色。`homepage/quiet/` 包含首页、相册空间、关于页和观看器。
-- `scripts/build-journeys.mjs` 按 `japan/src/books.js` 的章节顺序读取已发布的完整跨页，按 `singapore/book-data.js` 的左右页顺序用 sharp 无损拼合 WebP。构建会生成目录缩略图和各路由的静态入口。原片目录与原片查看脚本不随站点发布。
-- `build-site.mjs` 负责组装站点。不要手工修改 `japan/dist/` 或 `site/`。旧工作区和私人素材不参与构建。
+- `scripts/build-journeys.mjs` 按 `japan/src/books.js` 的章节顺序读取已发布的完整跨页，按 `singapore/book-data.js` 的左右页顺序用 sharp 拼合跨页并编码为 Q90 WebP。构建会生成目录缩略图和各路由的静态入口。原片目录与原片查看脚本不随站点发布。
+- `build-site.mjs` 负责组装站点。整站只在根目录构建。不要手工修改 `site/`。旧工作区和私人素材不参与构建。
 - 在仓库根目录执行下列命令完成验证。Vercel 按根目录的 `vercel.json` 发布 `site/`。
 
 ```sh
 npm run build
 npm test
-npm --prefix japan test
 ```
 
-书架上游许可证见 `LICENSE-library`，日本相册第三方许可见 `japan/THIRD_PARTY_NOTICES.md`。Instrument Serif、Inter Tight 和 Noto Serif SC 由 Fontsource 提供，字体及许可证随站点一起构建。
+书架上游许可证见 `LICENSE-library`，历史许可记录见 `japan/THIRD_PARTY_NOTICES.md`。Instrument Serif、Inter Tight 和 Noto Serif SC 由 Fontsource 提供，字体及许可证随站点一起构建。

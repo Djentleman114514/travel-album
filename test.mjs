@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { cp, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import sharp from "sharp";
-import { books, bookUrl, selectedBook, sortJourneys } from "./homepage/books.js";
+import { books, bookUrl, sortJourneys } from "./homepage/books.js";
 import { restoreOrder } from "./homepage/shelf-order.js";
 import { fonts, versionQuietBundle } from "./scripts/build-journeys.mjs";
 import { runInNewContext } from "node:vm";
@@ -15,7 +16,6 @@ test("Singapore packages exactly the accepted sequence and all 46 leaf faces", a
   runInNewContext(await readFile(new URL("book-data.js", base), "utf8"), context);
   const book = context.window.PHOTOBOOK;
   assert.equal(book.spreads.length, 22);
-  assert.equal(book.faithfulDisplay, true);
   assert.equal(book.pageWidth, 768);
   assert.equal(book.pageHeight, 1024);
   assert.equal(book.frontCover.file, "cover-right.webp");
@@ -32,157 +32,47 @@ test("Singapore packages exactly the accepted sequence and all 46 leaf faces", a
     const bytes = await readFile(new URL(path, base));
     assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
     assert.equal(bytes.toString("ascii", 8, 12), "WEBP");
-    const deployed = await readFile(new URL("site/albums/singapore/" + path, import.meta.url));
-    assert.ok(bytes.equals(deployed), `missing or stale deployed page: ${path}`);
   }
   assert.deepEqual((await readdir(new URL("assets/pages/", base))).sort(), faces.map(x => x.file).sort());
   const shelf = books.find(x => x.id === "between-facades");
   assert.equal(shelf.pageCount, 46);
-  assert.equal(shelf.reader, "albums/singapore/index.html");
+  assert.equal(shelf.reader, "/journeys/singapore/view/");
   assert.equal(shelf.cover, "albums/singapore/assets/pages/cover-right.webp");
 });
 
-test("Singapore deploys its scripts, styles, fonts, and texture dependencies", async () => {
-  const base = new URL("site/albums/singapore/", import.meta.url);
-  const html = await readFile(new URL("index.html", base), "utf8");
-  const css = await readFile(new URL("book.css", base), "utf8");
-  const references = [
-    ...[...html.matchAll(/(?:href|src)="([^"#]+)"/g)].map(x => x[1]),
-    ...[...css.matchAll(/url\("([^"]+)"\)/g)].map(x => x[1]),
-    "assets/paper/felt.webp", "assets/paper/cloth.webp",
-    "assets/fonts/OFL.txt", "assets/vendor/THREE-LICENSE.txt",
-  ];
-  for (const reference of references) {
-    if (reference.startsWith("data:")) continue;
-    assert.ok((await stat(new URL(reference, base))).isFile(), `missing Singapore dependency: ${reference}`);
+test("published albums and bookmarks resolve only to the shared viewer", async () => {
+  const destinations = sortJourneys(books);
+  assert.equal(new Set(destinations.map(book => book.id)).size, destinations.length);
+  const html = await readFile(built("book.html"), "utf8");
+  assert.doesNotMatch(html, /iframe|book-frame/i);
+  const script = html.match(/<script>([\s\S]+?)<\/script>/)[1];
+  function redirect(search) {
+    let result;
+    runInNewContext(script, { URLSearchParams, location: { search, replace: url => { result = url; } } });
+    return result;
+  }
+  for (const book of destinations) {
+    const url = "/journeys/" + book.slug + "/view/";
+    assert.equal(bookUrl(book.id), url);
+    assert.equal(redirect("?book=" + book.id), url);
+    assert.match(await readFile(built(url + "index.html"), "utf8"), /\/quiet\/main\.js/);
+  }
+  for (const search of ["", "?book=missing", "?book=book-03", "?book=__proto__", "?book=//example.org"]) {
+    assert.equal(redirect(search), "/#journeys");
   }
 });
 
-test("Singapore edge previews keep the sheet above the next page at the binding", async () => {
-  const base = new URL("singapore/", import.meta.url);
-  const source = await readFile(new URL("book.js", base), "utf8");
-  const context = { window: {} };
-  runInNewContext(await readFile(new URL("book-data.js", base), "utf8"), context);
-  runInNewContext(await readFile(new URL("assets/vendor/three-r128.min.js", base), "utf8"), context);
-  // Exercise the reader's real geometry and deformation, without a WebGL renderer.
-  runInNewContext([
-    "const BOOK = window.PHOTOBOOK, PI = Math.PI;",
-    "const clamp = (v, a, b) => Math.min(b, Math.max(a, v));",
-    "const smooth = v => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); };",
-    source.slice(source.indexOf("  const H ="), source.indexOf("  // Every visible face")),
-    source.slice(source.indexOf("  function leafGeometry"), source.indexOf("  function faceMap")),
-    source.slice(source.indexOf("  const phiR ="), source.indexOf("  // ---------- state")),
-    `globalThis.physics = { deformPage, PT, HUMP, COLS, ROWS,
-      createLeaf: (te, curl = 0, grabY = 0) => ({
-        te, curl, grabY, ds: DS, dy: 0, wave: new Float32Array(ROWS + 1),
-        geo: leafGeometry().front, rib: ribbonGeometry(), maps: [null, null], edge: { material: {} },
-      }),
-    };`,
-  ].join("\n"), context);
-  const { deformPage, createLeaf, PT, HUMP, COLS, ROWS } = context.physics;
-  const pageCount = context.window.PHOTOBOOK.spreads.length - 1;
-  const peek = Number(source.match(/L\.kind === "board" \? [\d.]+ : ([\d.]+);/)[1]);
-  const curl = Number(source.match(/L\.curlTarget = side \* ([\d.]+)/)[1]);
-
-  for (let i = 1; i <= pageCount; i++) {
-    const hR = (pageCount - i + 0.5) * PT, hL = (i - 0.5) * PT;
-    for (const side of [1, -1]) {
-      if ((side === 1 && i === pageCount) || (side === -1 && i === 1)) continue;
-      const below = createLeaf(side === 1 ? 0 : 1);
-      deformPage(below, hR - (side === 1 ? PT : 0), hL - (side === -1 ? PT : 0), HUMP, HUMP);
-      const stack = below.geo.attributes.position.array;
-      for (const grabY of [-0.9, 0, 0.9]) {
-        for (const amount of [peek / 4, peek / 2, peek]) {
-          const leaf = createLeaf(side === 1 ? amount : 1 - amount, side * curl, grabY);
-          deformPage(leaf, hR, hL, HUMP, HUMP);
-          const positions = leaf.geo.attributes.position.array;
-          let minGap = Infinity;
-          for (let row = 0; row <= ROWS; row++) {
-            let col = 0;
-            for (let x = 0; x <= COLS; x++) {
-              const k = (row * (COLS + 1) + x) * 3;
-              // Match world-space x, because a bent page contracts horizontally.
-              while (col < COLS - 1 && side * stack[(row * (COLS + 1) + col + 1) * 3] < side * positions[k]) col++;
-              const j = (row * (COLS + 1) + col) * 3;
-              const u = (positions[k] - stack[j]) / (stack[j + 3] - stack[j]);
-              if (u < 0 || u > 1) continue;
-              const z = stack[j + 2] + u * (stack[j + 5] - stack[j + 2]);
-              minGap = Math.min(minGap, positions[k + 2] - z);
-            }
-          }
-          assert.ok(Number.isFinite(minGap) && minGap > 0, `page ${i}, side ${side}, grab ${grabY}, peek ${amount}: gap ${minGap}`);
-          leaf.geo.dispose();
-          leaf.rib.dispose();
-        }
-      }
-      below.geo.dispose();
-      below.rib.dispose();
-    }
-  }
-});
-
-test("the three shelf books have unique IDs and working reader destinations", async () => {
-  const deployed = new URL("site/", import.meta.url);
-  assert.equal(books.length, 3);
-  assert.equal(new Set(books.map((book) => book.id)).size, 3);
-  for (const book of books) {
-    if (!book.reader) assert.deepEqual(book.pages, []);
-    const url = new URL(bookUrl(book.id), deployed);
-    assert.equal(selectedBook(url.search), book);
-    assert.ok((await stat(new URL(url.pathname, url))).isFile());
-  }
-});
-
-test("the real photobook's reader, cover, page count, and built assets are available locally", async () => {
-  const { books: editions } = await import("./japan/src/books.js");
-  const deployed = new URL("site/", import.meta.url);
-  const book = books.find((item) => item.id === "after-the-lights");
-  assert.ok(book);
-  assert.equal(book.pageCount, editions[0].pages.length);
-  assert.ok((await stat(new URL(book.cover, deployed))).isFile());
-  const reader = new URL(book.reader, deployed);
-  const html = await readFile(reader, "utf8");
-  const assets = [...html.matchAll(/(?:href|src)="([^"#]+)"/g)].map((match) => match[1]);
-  assert.ok(assets.some((asset) => asset.endsWith(".js")));
-  for (const asset of assets) {
-    assert.ok((await stat(new URL(asset, reader))).isFile(), `missing reader asset: ${asset}`);
-  }
-});
-
-test("Japan deploys chapter artwork overrides and the matching reader leaves", async () => {
-  const { books: editions } = await import("./japan/src/books.js");
-  const book = editions[0];
-  const base = new URL("japan/public/", import.meta.url);
-  const deployed = new URL("site/japan-book-art-edition/dist/", import.meta.url);
-  const replacements = book.chapters.filter((item) => item.id.startsWith("new-"));
+test("Japan uses the approved chapter artwork, covers and retained spreads", async () => {
+  const { books: [book] } = await import("./japan/src/books.js");
+  const replacements = book.chapters.filter(item => item.id.startsWith("new-"));
   assert.equal(replacements.length, 42);
-  assert.deepEqual(book.pages.slice(0, 1), ["assets/pages/cover-right.webp"]);
-  assert.equal(book.pages.at(-1), "assets/pages/cover-left-tokyo-tower.webp");
+  assert.equal(book.frontCover, "assets/pages/cover-right.webp");
+  assert.equal(book.backCover, "assets/pages/cover-left-tokyo-tower.webp");
   for (const id of ["morning-panorama", "festival-panorama", "cab-panorama", ...Array.from({ length: 8 }, (_, index) => `yn0${index + 1}`)]) {
-    assert.ok(book.chapters.some((item) => item.id === id), `missing retained spread: ${id}`);
+    assert.ok(book.chapters.some(item => item.id === id), `missing retained spread: ${id}`);
   }
   for (const chapter of replacements) {
     assert.equal(chapter.artwork, `assets/spreads/${chapter.id}.webp`);
-    for (const side of ["left", "right"]) {
-      assert.ok(book.pages.includes(`assets/pages/${chapter.id}-${side}.webp`));
-    }
-  }
-  for (const path of [
-    ...book.chapters.map((item) => item.artwork || `assets/spreads/${item.id}.png`),
-    ...book.pages,
-  ]) {
-    const bytes = await readFile(new URL(path, base));
-    assert.ok(bytes.equals(await readFile(new URL(path, deployed))), `stale Japan artwork: ${path}`);
-    if (path.endsWith(".webp")) {
-      assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
-      assert.equal(bytes.toString("ascii", 8, 12), "WEBP");
-    }
-  }
-});
-
-test("missing and unknown reader IDs do not silently select a different book", () => {
-  for (const search of ["", "?book=", "?book=missing", "?book=../outside", "?book=%3Cscript%3E"]) {
-    assert.equal(selectedBook(search), null);
   }
 });
 
@@ -206,7 +96,7 @@ const built = path => new URL(path.replace(/^\//, ""), deployed);
 
 test("entry points and their local modules and styles resolve in the built site", async () => {
   for (const filename of [
-    "index.html", "book.html", "book.js", "books.js", "quiet/main.js", "quiet/viewer.js",
+    "index.html", "book.html", "quiet/main.js", "quiet/viewer.js", "quiet/shared.js", "quiet/gestures.js",
     "journeys/index.html", "about/index.html",
     ...["japan", "singapore"].flatMap(slug => ["index.html", "view/index.html"].map(file => "journeys/" + slug + "/" + file)),
   ]) {
@@ -224,14 +114,24 @@ test("entry points and their local modules and styles resolve in the built site"
   }
 });
 
-test("the original photo galleries and files are excluded, including at legacy reader URLs", async () => {
-  for (const directory of ["japan-book-art-edition/dist", "albums/singapore"]) {
+test("former album roots contain only redirect pages and the artwork used by the viewer", async () => {
+  const { albums } = await import("./site/quiet/catalog.js");
+  for (const [directory, slug] of [["japan-book-art-edition/dist", "japan"], ["albums/singapore", "singapore"]]) {
     const base = built(directory + "/");
     const html = await readFile(new URL("index.html", base), "utf8");
-    assert.doesNotMatch(html, /photo-gallery|open-contents|original photographs/i);
-    for (const name of ["assets/originals", "photo-gallery.js", "photo-gallery.css"]) {
-      await assert.rejects(stat(new URL(name, base)), { code: "ENOENT" });
-    }
+    assert.ok(html.includes(`content="0;url=/journeys/${slug}/view/"`));
+    assert.doesNotMatch(html, /script|canvas|iframe|photo-gallery/i);
+    const files = (await readdir(base, { recursive: true, withFileTypes: true }))
+      .filter(entry => entry.isFile())
+      .map(entry => relative(fileURLToPath(base), join(entry.parentPath, entry.name)).split(sep).join("/"));
+    const images = albums.find(album => album.slug === slug).pages
+      .map(page => page.src.split("?")[0])
+      .filter(src => src.startsWith("/" + directory + "/"))
+      .map(src => src.slice(directory.length + 2));
+    assert.deepEqual(files.sort(), ["index.html", ...images].sort());
+  }
+  for (const file of ["book.js", "book.css", "books.js", "shelf-order.js"]) {
+    await assert.rejects(stat(built(file)), { code: "ENOENT" });
   }
 });
 
@@ -239,7 +139,7 @@ test("journeys retain the approved order, Q90 WebP spreads, responsive variants 
   const { albums } = await import("./site/quiet/catalog.js");
   const { books: editions } = await import("./japan/src/books.js");
   const context = { window: {} };
-  runInNewContext(await readFile(built("albums/singapore/book-data.js"), "utf8"), context);
+  runInNewContext(await readFile(new URL("singapore/book-data.js", import.meta.url), "utf8"), context);
   const singapore = context.window.PHOTOBOOK;
   const clean = url => url.split("?")[0];
   const versioned = url => /\.[0-9a-f]{8}\.webp$|\?v=[0-9a-f]{8}$/.test(url);
@@ -265,7 +165,7 @@ test("journeys retain the approved order, Q90 WebP spreads, responsive variants 
     assert.deepEqual(book.pages.slice(1, -1).map(p => p.id), Array.from(sequence, p => p.id));
     assert.equal(book.pages.length, book.count + 2);
     assert.equal(clean(book.pages[0].src), "/" + book.cover);
-    assert.ok(clean(book.pages.at(-1).src).endsWith(i ? singapore.backCover.file : editions[0].pages.at(-1)));
+    assert.ok(clean(book.pages.at(-1).src).endsWith(i ? singapore.backCover.file : editions[0].backCover));
     for (const page of book.pages) {
       for (const variant of [page.src, page.mobile, page.thumb]) {
         assert.ok(variant, `missing responsive variant on ${book.slug} ${page.id || page.title}`);
@@ -283,14 +183,20 @@ test("journeys retain the approved order, Q90 WebP spreads, responsive variants 
       const preview = await sharp(await readFile(built(page.thumb))).metadata();
       assert.deepEqual([preview.width, preview.height], [page.id ? 540 : 270, 360]);
 
-      if (!page.id) continue;
+      if (!page.id) {
+        const source = i ? "singapore" : "japan/public";
+        const name = clean(page.src).split("/").at(-1);
+        const original = await readFile(new URL(`${source}/assets/pages/${name}`, import.meta.url));
+        assert.ok(original.equals(fullBytes), `stale cover: ${name}`);
+        continue;
+      }
       if (i === 0) {
         const chapter = sequence.find(item => item.id === page.id);
         if (chapter.artwork) {
-          const original = await readFile(built("japan-book-art-edition/dist/" + chapter.artwork));
+          const original = await readFile(new URL("japan/public/" + chapter.artwork, import.meta.url));
           assert.ok(original.equals(fullBytes), `${page.id} existing WebP should not be recompressed`);
         } else {
-          const pngSource = await readFile(built(`japan-book-art-edition/dist/assets/spreads/${page.id}.png`));
+          const pngSource = await readFile(new URL(`japan/public/assets/spreads/${page.id}.png`, import.meta.url));
           const srcPixels = await sharp(pngSource).removeAlpha().raw().toBuffer();
           const outPixels = await image.clone().removeAlpha().raw().toBuffer();
           const { mae, psnr } = comparePixels(srcPixels, outPixels);
@@ -300,7 +206,7 @@ test("journeys retain the approved order, Q90 WebP spreads, responsive variants 
       } else {
         const spread = sequence.find(item => item.id === page.id);
         for (const [side, left] of [["left", 0], ["right", 768]]) {
-          const original = await readFile(built("albums/singapore/assets/pages/" + spread[side].file));
+          const original = await readFile(new URL("singapore/assets/pages/" + spread[side].file, import.meta.url));
           const pixels = await sharp(original).removeAlpha().raw().toBuffer();
           const crop = await image.clone().extract({ left, top: 0, width: 768, height }).removeAlpha().raw().toBuffer();
           const { mae, psnr } = comparePixels(pixels, crop);
