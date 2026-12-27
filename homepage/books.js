@@ -1,3 +1,24 @@
+export const heroPhotos = [
+  { id: "japan-coastal-crossing", album: "japan" },
+  { id: "singapore-strait-sunset", album: "singapore" },
+  { id: "japan-shibuya-night", album: "japan" },
+  { id: "singapore-merlion-night", album: "singapore" },
+  { id: "japan-coastal-tram", album: "japan" },
+  { id: "singapore-palm-shadows", album: "singapore" },
+  { id: "japan-train-viaduct", album: "japan" },
+  { id: "singapore-serangoon-road", album: "singapore" },
+  { id: "japan-night-screens", album: "japan" },
+  { id: "singapore-sentosa-ships", album: "singapore" },
+  { id: "japan-cab-window", album: "japan" },
+  { id: "singapore-north-bridge-road", album: "singapore" },
+  { id: "japan-temple-facade", album: "japan" },
+  { id: "singapore-twilight-horizon", album: "singapore" },
+  { id: "japan-city-railways", album: "japan" },
+  { id: "singapore-botanic-gardens", album: "singapore" },
+  { id: "japan-shoreline", album: "japan" },
+  { id: "singapore-night-fireworks", album: "singapore" },
+];
+
 export const books = [
   {
     id: "after-the-lights",

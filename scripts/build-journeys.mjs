@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } fro
 import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
 import sharp from "sharp";
-import { books, sortJourneys } from "../homepage/books.js";
+import { books, heroPhotos, sortJourneys } from "../homepage/books.js";
 import { books as editions } from "../japan/src/books.js";
 
 const hashBytes = buffer => createHash("sha256").update(buffer).digest("hex").slice(0, 8);
@@ -178,6 +178,19 @@ export async function buildJourneys(root, site) {
   const id = new URLSearchParams(location.search).get("book");
   location.replace(albums.get(id) || "/#journeys");
 </script>\n`);
-  writeFileSync(join(site, "quiet/catalog.js"), "export const albums = " + JSON.stringify(albums) + ";\n");
+  const heroSlides = await Promise.all(heroPhotos.map(async ({ id, album }) => {
+    const bytes = readFileSync(join(root, "homepage/hero", id + ".webp"));
+    const mobileBuffer = await sharp(bytes).resize({ height: 640 }).webp({ quality: 88, effort: 6 }).toBuffer();
+    return {
+      id,
+      album,
+      src: writeHashedArt(site, "hero-" + id, bytes),
+      mobile: writeHashedArt(site, `hero-${id}-m`, mobileBuffer),
+    };
+  }));
+  writeFileSync(
+    join(site, "quiet/catalog.js"),
+    `export const albums = ${JSON.stringify(albums)};\nexport const heroSlides = ${JSON.stringify(heroSlides)};\n`,
+  );
   versionQuietBundle(site, routes);
 }

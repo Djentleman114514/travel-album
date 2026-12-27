@@ -5,7 +5,7 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import sharp from "sharp";
-import { books, bookUrl, sortJourneys } from "./homepage/books.js";
+import { books, bookUrl, heroPhotos, sortJourneys } from "./homepage/books.js";
 import { fonts, versionQuietBundle } from "./scripts/build-journeys.mjs";
 import { runInNewContext } from "node:vm";
 
@@ -174,6 +174,26 @@ test("journeys retain the approved order, Q90 WebP spreads, responsive variants 
   }
 
   assert.deepEqual(albums.map(b => [b.slug, b.count, b.feature]), [["japan", 53, 14], ["singapore", 23, 9]]);
+  const { heroSlides } = await import("./site/quiet/catalog.js");
+  assert.equal(heroPhotos.length, 18);
+  assert.ok(heroPhotos.some(item => item.album === "japan") && heroPhotos.some(item => item.album === "singapore"));
+  assert.deepEqual(heroSlides.map(({ id, album }) => ({ id, album })), heroPhotos);
+  for (const slide of heroSlides) {
+    for (const variant of [slide.src, slide.mobile]) {
+      assert.ok(variant.startsWith("/art/hero-"), `expected hashed /art/hero-* asset, got ${variant}`);
+      assert.ok(clean(variant).endsWith(".webp") && versioned(variant), `expected hashed WebP hero URL, got ${variant}`);
+    }
+    const sourceBytes = await readFile(new URL(`homepage/hero/${slide.id}.webp`, import.meta.url));
+    const builtBytes = await readFile(built(slide.src));
+    assert.ok(sourceBytes.equals(builtBytes), `${slide.id} desktop hero WebP should not be recompressed`);
+    const meta = await sharp(builtBytes).metadata();
+    assert.equal(meta.width, 1920);
+    assert.ok(meta.width > meta.height, `${slide.id} hero photo should be landscape`);
+    assert.ok(!meta.exif && !meta.xmp && !meta.iptc, `Unexpected photo metadata in hero ${slide.id}`);
+    const mobileMeta = await sharp(await readFile(built(slide.mobile))).metadata();
+    assert.equal(mobileMeta.height, 640);
+    assert.ok(mobileMeta.width > mobileMeta.height);
+  }
   for (const [i, book] of albums.entries()) {
     const sequence = i ? singapore.spreads : editions[0].chapters;
     assert.deepEqual(book.pages.slice(1, -1).map(p => p.id), Array.from(sequence, p => p.id));
@@ -337,7 +357,7 @@ test("nested module and font edits propagate content-hash versions up the entire
 });
 
 // Self-contained DOM + History + ViewTransition VM harness to execute real quiet/*.js modules in node:test.
-async function bootQuietApp({ initialUrl = "http://127.0.0.1:4180/", reverseAlbums = false, mutateCatalog = null, vtDuration = 140 } = {}) {
+async function bootQuietApp({ initialUrl = "http://127.0.0.1:4180/", reverseAlbums = false, mutateCatalog = null, vtDuration = 140, heroIntervalMs = null } = {}) {
   const VOID_TAGS = new Set(["img", "input", "br", "hr", "meta", "link", "path"]);
   const errors = [];
   const timers = new Set();
@@ -898,14 +918,19 @@ async function bootQuietApp({ initialUrl = "http://127.0.0.1:4180/", reverseAlbu
 
   let catalogCode = await readFile(built("quiet/catalog.js"), "utf8");
   if (reverseAlbums) catalogCode += "\nalbums.reverse();\n";
-  if (mutateCatalog) catalogCode += `\n(${mutateCatalog.toString()})(albums);\n`;
+  if (mutateCatalog) catalogCode += `\n(${mutateCatalog.toString()})(albums, heroSlides);\n`;
+
+  let mainCode = await readFile(new URL("homepage/quiet/main.js", import.meta.url), "utf8");
+  if (heroIntervalMs !== null) {
+    mainCode = mainCode.replace(/HERO_INTERVAL_MS\s*=\s*\d+/, `HERO_INTERVAL_MS = ${Number(heroIntervalMs)}`);
+  }
 
   const scripts = [
     ["catalog.js", catalogCode],
     ["shared.js", await readFile(new URL("homepage/quiet/shared.js", import.meta.url), "utf8")],
     ["gestures.js", await readFile(new URL("homepage/quiet/gestures.js", import.meta.url), "utf8")],
     ["viewer.js", await readFile(new URL("homepage/quiet/viewer.js", import.meta.url), "utf8")],
-    ["main.js", await readFile(new URL("homepage/quiet/main.js", import.meta.url), "utf8")],
+    ["main.js", mainCode],
   ];
 
   win.__modules = {};
@@ -1080,27 +1105,47 @@ test("regression #3: browser back restores exact scrolled position for both #con
   }
 });
 
-test("regression #4: rendering both album orders keeps hero slides and about backdrop intact while updating showcase order", async () => {
+test("regression #4: homepage hero auto-rotates original photos without captions or manual controls while keeping about backdrop intact", async () => {
   for (const reverseAlbums of [false, true]) {
-    const { win, doc, wait, click, errors, cleanup } = await bootQuietApp({
+    const { win, doc, MiniEvent, wait, errors, cleanup } = await bootQuietApp({
       initialUrl: "http://127.0.0.1:4180/",
       reverseAlbums,
+      heroIntervalMs: 35,
     });
     try {
-      await wait(40);
-      const slideImg = doc.querySelector(".slides img:last-child");
-      assert.ok(slideImg?.src.includes(".webp"), `missing hero slide image (reverse=${reverseAlbums})`);
-      assert.match(doc.querySelector(".caption").href, /\/journeys\/japan\/view\/#43$/);
+      await wait(15);
+      // Caption and manual cycle controls must be absent on the homepage hero
+      for (const removedSelector of [".caption", ".cycle", ".hero-bottom", ".prev", ".next", ".timer", ".counter"]) {
+        assert.equal(doc.querySelector(removedSelector), null, `unexpected element ${removedSelector}`);
+      }
+      assert.equal(doc.querySelector(".hero a.scroll")?.getAttribute("href"), "/#journeys");
+
+      const firstImg = doc.querySelector(".slides img:last-child");
+      assert.ok(firstImg?.src.startsWith("/art/hero-japan-coastal-crossing."), `unexpected initial hero slide: ${firstImg?.src}`);
+      assert.equal(firstImg.fetchPriority, "high");
 
       const slugs = doc.querySelectorAll(".catalog-item").map(el => el.dataset.slug);
       assert.deepEqual(slugs, reverseAlbums ? ["singapore", "japan"] : ["japan", "singapore"]);
 
-      // Cycle through all 5 hero slides without errors
-      for (let k = 0; k < 4; k++) {
-        click(doc.querySelector(".cycle .next"));
-        await wait(25);
-        assert.ok(doc.querySelector(".slides img:last-child")?.src.includes(".webp"));
-      }
+      // Automatic timer rotation advances across the expanded original-photo slides without clicks
+      const seenSlides = new Set([firstImg.src]);
+      await wait(140);
+      for (const img of doc.querySelectorAll(".slides img")) seenSlides.add(img.src);
+      const latestSrc = doc.querySelector(".slides img:last-child")?.src || "";
+      seenSlides.add(latestSrc);
+      assert.ok(seenSlides.size >= 3, `expected auto-rotation across >=3 slides, saw ${seenSlides.size}`);
+      assert.ok([...seenSlides].every(src => src.startsWith("/art/hero-") && src.endsWith(".webp")));
+
+      // Hidden tab pauses automatic switching until visible again
+      doc.hidden = true;
+      doc.dispatchEvent(new MiniEvent("visibilitychange"));
+      const pausedAtSrc = doc.querySelector(".slides img:last-child")?.src;
+      await wait(95);
+      assert.equal(doc.querySelector(".slides img:last-child")?.src, pausedAtSrc, "hidden tab must pause hero auto-rotation");
+      doc.hidden = false;
+      doc.dispatchEvent(new MiniEvent("visibilitychange"));
+      await wait(65);
+      assert.notEqual(doc.querySelector(".slides img:last-child")?.src, pausedAtSrc, "visible tab must resume hero auto-rotation");
 
       // Render About page and verify Shoreline backdrop is preserved regardless of order
       await win.__modules["main.js"].navigate("http://127.0.0.1:4180/about/");
@@ -1113,13 +1158,14 @@ test("regression #4: rendering both album orders keeps hero slides and about bac
     }
   }
 
-  // Fallback check when a hero spread ID is absent
+  // Fallback check when heroSlides is empty
   const fallbackApp = await bootQuietApp({
     initialUrl: "http://127.0.0.1:4180/",
-    mutateCatalog: list => { list[0].pages = list[0].pages.filter(p => p.id !== "new-31-coastal-crossing"); },
+    mutateCatalog: (_albums, slides) => { slides.length = 0; },
   });
   try {
     await fallbackApp.wait(40);
+    assert.equal(fallbackApp.win.__modules["main.js"].HERO_INTERVAL_MS, 5500);
     assert.ok(fallbackApp.doc.querySelector(".slides img:last-child")?.src.includes(".webp"));
     assert.equal(fallbackApp.errors.length, 0);
   } finally {

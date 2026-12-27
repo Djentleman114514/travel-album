@@ -1,9 +1,11 @@
-import { albums } from "./catalog.js";
+import { albums, heroSlides } from "./catalog.js";
 import {
   $, app, arrow, compactMedia, contents, isDecoded, isMobileMedia,
   mediaSrc, pad, predecode, reduced, saved, volume,
 } from "./shared.js";
 import { viewer } from "./viewer.js";
+
+export const HERO_INTERVAL_MS = 5500;
 
 albums.forEach((book, i) => {
   book.number = i + 1;
@@ -11,14 +13,7 @@ albums.forEach((book, i) => {
   book.featureImage = book.featurePage?.src || "";
 });
 
-// Stable slug + spread-ID references so reordering albums never breaks hero rotation or about backdrop.
-const HERO_SLIDES = [
-  ["japan", "new-31-coastal-crossing"],
-  ["singapore", "s07b"],
-  ["japan", "new-45-crossing-at-night-wide"],
-  ["singapore", "s10"],
-  ["japan", "new-46-coastal-tram-wide"],
-];
+// Stable slug + spread-ID reference so reordering albums never breaks the about backdrop.
 const ABOUT_SPREAD = ["japan", "new-33-shoreline"];
 
 function findSpread(slug, id) {
@@ -129,10 +124,9 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
   const initialAlbum = albums[active];
   currentStageSlug = initialAlbum.slug;
 
-  const matchedSlides = HERO_SLIDES.map(([slug, id]) => findSpread(slug, id)).filter(Boolean);
-  const slides = matchedSlides.length
-    ? matchedSlides
-    : albums.filter(a => a.featurePage).map(album => ({ album, page: album.featurePage, n: album.feature }));
+  const slides = Array.isArray(heroSlides) && heroSlides.length
+    ? heroSlides
+    : albums.filter(a => a.featurePage).map(album => album.featurePage);
 
   app.innerHTML = `${header}<section class="hero">
     <div class="slides"></div>
@@ -141,16 +135,7 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
       <h1>Photographs</h1>
       <p>城市 <b>·</b> 旅行 <b>·</b> 夜色</p>
     </div>
-    <div class="hero-bottom">
-      <a class="caption"></a>
-      ${scrollCue(journeysHref)}
-      <div class="cycle">
-        <button class="prev" aria-label="上一张">${arrow("left")}</button>
-        <span class="counter"></span><button class="timer" aria-label="暂停轮换"><i></i></button>
-        <span>${pad(slides.length)}</span>
-        <button class="next" aria-label="下一张">${arrow()}</button>
-      </div>
-    </div>
+    ${scrollCue(journeysHref)}
   </section>
   <section id="journeys" class="journeys-stage" style="--accent:${initialAlbum.accent}" aria-label="旅程画册">
     <div class="stage-bgs" aria-hidden="true">
@@ -386,9 +371,11 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
     });
   }
 
-  // Hero slideshow
+  // Hero automatic slideshow
+  const slidesEl = $(".slides");
+  const shouldShowStage = route.path === "/journeys/" || route.hash === "#journeys" || hashIndex >= 0 || Boolean(closingSlug);
   let current = 0;
-  let paused = reduced.matches;
+  let heroVisible = !shouldShowStage;
   let timer;
   let warmTimer;
   signal.addEventListener("abort", () => {
@@ -398,21 +385,19 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
 
   function schedule() {
     clearTimeout(timer);
-    if (signal.aborted || !$(".timer") || slides.length < 2) return;
-    const running = !paused && !document.hidden && scrollY < innerHeight;
-    $(".timer").setAttribute("aria-label", paused ? "继续轮换" : "暂停轮换");
-    $(".timer").classList.toggle("paused", paused);
-    $(".timer").innerHTML = running ? '<i class="running"></i>' : "<i></i>";
-    if (running) timer = setTimeout(() => show(current + 1), 8000);
+    if (signal.aborted || !slidesEl?.isConnected || slides.length < 2) return;
+    if (!reduced.matches && !document.hidden && heroVisible && scrollY < innerHeight) {
+      timer = setTimeout(() => show(current + 1), HERO_INTERVAL_MS);
+    }
   }
 
   let pending;
   async function show(index) {
-    if (signal.aborted || !slides.length) return;
+    if (signal.aborted || !slides.length || !slidesEl?.isConnected) return;
     current = (index + slides.length) % slides.length;
-    const { album, page, n } = slides[current];
-    const src = mediaSrc(page);
-    const firstSlide = !$(".slides img");
+    const slide = slides[current];
+    const src = mediaSrc(slide);
+    const firstSlide = !slidesEl.querySelector("img");
     const img = new Image();
     img.alt = "";
     img.decoding = "async";
@@ -420,32 +405,34 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
     pending = img;
     img.src = src;
     if (!firstSlide) {
-      await predecode(src);
-      if (pending !== img || signal.aborted) return;
+      const entry = await predecode(src);
+      if (pending !== img || signal.aborted || !slidesEl.isConnected) return;
+      if (!entry) {
+        schedule();
+        return;
+      }
     } else {
       predecode(src, "high");
     }
-    const previous = $(".slides img:last-child");
-    $(".slides")?.append(img);
-    if (previous) setTimeout(() => previous.remove(), 1700);
-    $(".counter").textContent = pad(current + 1);
-    $(".caption").innerHTML = `<em>${page.title}</em><i></i><span>${album.title}, 2026</span>`;
-    $(".caption").href = album.path + "view/#" + n;
+    const previous = [...slidesEl.querySelectorAll("img")];
+    slidesEl.append(img);
+    if (previous.length) setTimeout(() => previous.forEach(el => el.remove()), 1700);
     schedule();
     clearTimeout(warmTimer);
     if (slides.length > 1) {
       warmTimer = setTimeout(() => {
-        if (!signal.aborted) predecode(mediaSrc(slides[(current + 1) % slides.length].page), "low");
+        if (!signal.aborted) predecode(mediaSrc(slides[(current + 1) % slides.length]), "low");
       }, 1200);
     }
   }
 
-  $(".prev").onclick = () => show(current - 1);
-  $(".next").onclick = () => show(current + 1);
-  $(".timer").onclick = () => { paused = !paused; schedule(); };
   document.addEventListener("visibilitychange", schedule, { signal });
+  reduced.addEventListener("change", schedule, { signal });
 
-  const heroObserver = new IntersectionObserver(schedule);
+  const heroObserver = new IntersectionObserver(entries => {
+    heroVisible = entries.some(e => e.isIntersecting);
+    schedule();
+  });
   heroObserver.observe($(".hero"));
   const stageObserver = new IntersectionObserver(entries => {
     if (entries.some(e => e.isIntersecting)) {
@@ -462,7 +449,6 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
   if (slides.length) show(0);
   observeNav(signal);
 
-  const shouldShowStage = route.path === "/journeys/" || route.hash === "#journeys" || hashIndex >= 0 || Boolean(closingSlug);
   if (restoredState && typeof restoredState.scrollY === "number" && !closingSlug) {
     if (restoredState.scrollY > innerHeight * 0.2 || shouldShowStage) hydrateAlbum(active, true);
     window.scrollTo({ top: restoredState.scrollY, behavior: "instant" });
@@ -692,16 +678,6 @@ function resolveTransitionPlan(fromRoute, toRoute, options = {}) {
       };
     }
   }
-  // 5. Hero caption -> Viewer spread
-  if (fromRoute.kind === "home" && toRoute.kind === "viewer" && options.fromCaption) {
-    const n = /^#\d+$/.test(toRoute.hash) ? Number(toRoute.hash.slice(1)) : 0;
-    return {
-      mode: "morph",
-      oldEl: $(".slides img:last-child"),
-      findNewEl: () => $(".frame:last-child img:last-of-type"),
-      prewarmUrl: mediaSrc(toRoute.book.pages[n]),
-    };
-  }
   return { mode: "fade" };
 }
 
@@ -833,7 +809,7 @@ document.addEventListener("click", event => {
   const targetRoute = parseRoute(link.href);
   if (!targetRoute) return;
   event.preventDefault();
-  navigate(link.href, { fromCaption: link.classList.contains("caption") });
+  navigate(link.href);
 });
 
 addEventListener("popstate", event => {

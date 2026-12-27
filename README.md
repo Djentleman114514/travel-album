@@ -1,6 +1,6 @@
 # Quiet Light · 旅行摄影画册
 
-首页轮换五张完整跨页，向下滚动可依次打开日本《After the Lights》和新加坡《Between facades》。两本画册各有目录，共用平面跨页观看器。旧书签自动跳转到新版。
+首页自动轮换日本与新加坡的 18 张旅行原片，向下滚动可依次打开日本《After the Lights》和新加坡《Between facades》。两本画册各有目录，共用平面跨页观看器。旧书签自动跳转到新版。
 
 当前分支、定稿进度和维护约定见 [AGENTS.md](AGENTS.md)。分册说明见[日本](japan/README.md)和[新加坡](docs/SINGAPORE_HANDOFF.md)。
 
