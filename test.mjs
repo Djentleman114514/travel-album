@@ -32,6 +32,8 @@ test("Singapore packages exactly the accepted sequence and all 48 leaf faces", a
     const bytes = await readFile(new URL(path, base));
     assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
     assert.equal(bytes.toString("ascii", 8, 12), "WEBP");
+    const { width, height } = await sharp(bytes).metadata();
+    assert.deepEqual([width, height], [book.pageWidth, book.pageHeight], face.file);
   }
   assert.deepEqual((await readdir(new URL("assets/pages/", base))).sort(), faces.map(x => x.file).sort());
   const shelf = books.find(x => x.id === "between-facades");
@@ -174,6 +176,7 @@ test("journeys retain the approved order, Q90 WebP spreads, responsive variants 
   for (const [i, book] of albums.entries()) {
     const sequence = i ? singapore.spreads : editions[0].chapters;
     assert.deepEqual(book.pages.slice(1, -1).map(p => p.id), Array.from(sequence, p => p.id));
+    assert.deepEqual(book.pages.slice(1, -1).map(p => p.title), Array.from(sequence, p => p.title));
     assert.equal(book.pages.length, book.count + 2);
     assert.equal(clean(book.pages[0].src), "/" + book.cover);
     assert.ok(clean(book.pages.at(-1).src).endsWith(i ? singapore.backCover.file : editions[0].backCover));

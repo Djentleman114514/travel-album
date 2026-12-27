@@ -15,11 +15,11 @@ window.PHOTOBOOK = {
       "title": "Civic facades",
       "left": {
         "file": "s02-left.webp",
-        "alt": "国家美术馆红色垂幅与古典廊柱立面，下方标有「市政区 / CIVIC DISTRICT」。"
+        "alt": "红色大字「CIVIC DISTRICT」与「市政区」下方，国家美术馆的红色垂幅悬在廊柱之间。"
       },
       "right": {
         "file": "s02-right.webp",
-        "alt": "福康宁中心米白色历史立面与草坪。"
+        "alt": "五个陶红色圆拱下方是福康宁中心的米白色立面与草坪。"
       }
     },
     {
@@ -51,7 +51,7 @@ window.PHOTOBOOK = {
       "title": "Haji Lane shopfronts",
       "left": {
         "file": "s04-left.webp",
-        "alt": "左上标「哈芝巷 / HAJI LANE」，下方为 Waroeng 木百叶窗与斜向屋檐。"
+        "alt": "两扇陶红色百叶旁写着「哈芝巷 / HAJI LANE」，下方是 Waroeng 的木百叶窗与斜向屋檐。"
       },
       "right": {
         "file": "s04-right.webp",
@@ -147,11 +147,11 @@ window.PHOTOBOOK = {
       "title": "Every sign on Serangoon Road",
       "left": {
         "file": "s08-left.webp",
-        "alt": "实龙岗路蓝橙相间的双层店屋长排立面。"
+        "alt": "实龙岗路上蓝橙相间的双层店屋连成一排，下方砖红底上印着淡金色大字「LITTLE INDIA」。"
       },
       "right": {
         "file": "s08-right.webp",
-        "alt": "Cuff Rd 街角「順發金莊」中英泰米尔三语招牌，右下标「小印度 / LITTLE INDIA」。"
+        "alt": "Cuff Rd 街角「順發金莊」的中英泰米尔三语招牌，右下角写着「小印度」。"
       }
     },
     {
@@ -183,7 +183,7 @@ window.PHOTOBOOK = {
       "title": "Last light on the strait",
       "left": {
         "file": "s10b-left.webp",
-        "alt": "暖沙色边框托起夕照海面左半部、金色云带与浮标线。"
+        "alt": "夕照海面延伸到左页边缘，金色云带下可见一排浮标，画面上下各留一条深海蓝色边带。"
       },
       "right": {
         "file": "s10b-right.webp",
@@ -216,26 +216,26 @@ window.PHOTOBOOK = {
     },
     {
       "id": "s13",
-      "title": "Steps to University Hall",
+      "title": "Emblem and banners",
       "left": {
         "file": "s13-left.webp",
         "alt": "新加坡国立大学混凝土台阶与正前方校徽墙面。"
       },
       "right": {
         "file": "s13-right.webp",
-        "alt": "University Hall 现代建筑立面与旗杆，右下标「肯特岗 / KENT RIDGE」。"
+        "alt": "新加坡国立大学博物馆的黑红馆旗悬在绿树间，照片下方写着「肯特岗 / KENT RIDGE」。"
       }
     },
     {
       "id": "s14",
-      "title": "Banners and stone at NUS Museum",
+      "title": "Eaves and carved stone",
       "left": {
         "file": "s14-left.webp",
-        "alt": "展厅内黄荣庭《1+1=1》菱形镂空石雕作品。"
+        "alt": "仰望新加坡国立大学 University Hall 的斜向屋檐，檐下立着几根旗杆。"
       },
       "right": {
         "file": "s14-right.webp",
-        "alt": "国大博物馆外高悬的黑红竖幅旗帜与浓密绿树。"
+        "alt": "国大博物馆展厅内，Ng Eng Teng 的菱形镂空石雕《1+1=1》在墙上投下斜影。"
       }
     },
     {
@@ -243,11 +243,11 @@ window.PHOTOBOOK = {
       "title": "Road signs and a quiet lizard",
       "left": {
         "file": "s15-left.webp",
-        "alt": "步道砂石地上安静伏卧的巨蜥与落叶。"
+        "alt": "左下方的小幅照片中，校园环岛旁的蓝绿路牌指向 University Town。"
       },
       "right": {
         "file": "s15-right.webp",
-        "alt": "绿树环绕的校园环岛与指向 University Town 的蓝绿路牌。"
+        "alt": "巨蜥伏在砂石步道的落叶旁，照片铺满右页。"
       }
     },
     {
@@ -271,7 +271,7 @@ window.PHOTOBOOK = {
       },
       "right": {
         "file": "s17-right.webp",
-        "alt": "暖赭沙色右页留白，为末跨转换重心。"
+        "alt": "暖黄色右页下方横排四块深绿与姜黄相间的花砖，米白菱形里嵌着红绿四角星。"
       }
     },
     {
