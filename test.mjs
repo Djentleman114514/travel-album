@@ -1054,6 +1054,22 @@ test("back to the album intro cancels a pending thumbnail navigation before imag
   }
 });
 
+test("viewer back arrow opens the album intro at the top and preserves the resume link", async () => {
+  const { win, doc, click, wait, errors, cleanup } = await bootQuietApp({
+    initialUrl: "http://127.0.0.1:4180/journeys/singapore/view/#2",
+  });
+  try {
+    click(doc.querySelector(".rail .return"));
+    await wait(0);
+    assert.equal(win.location.pathname + win.location.hash, "/journeys/singapore/");
+    assert.equal(win.scrollY, 0);
+    assert.equal(doc.querySelector(".album-hero .resume")?.href, "http://127.0.0.1:4180/journeys/singapore/view/#2");
+    assert.deepEqual(errors, []);
+  } finally {
+    cleanup();
+  }
+});
+
 test("regression #2: exiting viewer after a single-click cancels the 260ms turn timer without mutating saved progress", async () => {
   for (const delay of [30, 100]) {
     const { win, doc, MiniEvent, wait, errors, cleanup } = await bootQuietApp({

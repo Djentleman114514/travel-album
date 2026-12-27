@@ -19,16 +19,16 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
   const destination = next?.title || "Home";
   const numbers = book.pages.slice(1, -1).map((item, i) =>
     `<button data-to="${i + 1}" title="${item.title}">${pad(i + 1)}</button>`).join("");
-  const indexLink = `<a class="return label" href="${book.path}#contents" aria-label="返回目录">${arrow("left")}<span>Index</span></a>`;
+  const albumLink = `<a class="return label" href="${book.path}" aria-label="返回相册首页">${arrow("left")}<span>Back</span></a>`;
   const gallery = `<button class="grid-open" aria-label="全部跨页 (G)">${gridIcon}</button>`;
   const expand = `<button class="expand" aria-label="沉浸模式 (F)">${expandIcon}</button>`;
   const menu = '<button class="menu" aria-label="打开侧栏 (I)">☰</button>';
   document.title = book.title + " · " + book.subtitle;
   document.body.classList.add("reading");
   app.innerHTML = `<div class="glow" aria-hidden="true"><div></div><div></div></div>
-    <div class="rail">${indexLink}<span>${book.title}</span>${menu}</div>
+    <div class="rail">${albumLink}<span>${book.title}</span>${menu}</div>
     <aside class="panel">
-      <div class="tools">${indexLink}${gallery}${expand}<button class="close" aria-label="关闭侧栏">×</button></div>
+      <div class="tools">${albumLink}${gallery}${expand}<button class="close" aria-label="关闭侧栏">×</button></div>
       <div class="identity">
         <small>${volume(book)} &nbsp; / &nbsp; ${book.year ?? 2026}</small>
         <h1>${book.title}</h1><i class="rule"></i>
@@ -41,7 +41,7 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
     </aside>
     <section class="stage" aria-label="翻阅画册">
       <div class="canvas"></div>
-      <div class="mobile-bar">${indexLink}${gallery}${expand}${menu}</div>
+      <div class="mobile-bar">${albumLink}${gallery}${expand}${menu}</div>
       <div class="hud">
         <div class="status"><span></span><em></em>${gallery}${expand}</div>
         <div class="progress">
@@ -73,7 +73,7 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
   const readHash = () => /^#\d+$/.test(location.hash) ? Math.min(back, Number(location.hash.slice(1))) : 0;
   const inDrawer = () => app.classList.contains("drawer");
   const inFocus = () => app.classList.contains("immersive");
-  const returnUrl = () => book.path + (page > 0 && page < back ? "#spread-" + page : "#contents");
+  const contentsUrl = () => book.path + (page > 0 && page < back ? "#spread-" + page : "#contents");
 
   signal?.addEventListener("abort", () => {
     preloadToken++;
@@ -157,7 +157,6 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
     trackFill.style.width = Math.min(100, 100 * page / count) + "%";
     slider.value = Math.max(1, Math.min(page, count));
     slider.setAttribute("aria-valuetext", item.title);
-    for (const link of app.querySelectorAll(".return")) link.href = returnUrl();
     for (const el of app.querySelectorAll(".panel [data-to]")) {
       const n = Number(el.dataset.to);
       el.setAttribute("aria-current", n === page ? "page" : "false");
@@ -335,7 +334,7 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
   const touch = gestures(canvas, {
     step, wake, immersive,
     onZoom: upgradeZoomedFrame,
-    exit: () => { if (isActiveView()) navigate(returnUrl()); },
+    exit: () => { if (isActiveView()) navigate(contentsUrl()); },
     toggle: () => {
       if (!isActiveView()) return;
       wake();
@@ -368,7 +367,7 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
       if (sheet.open || inDrawer()) closeOverlays();
       else if (touch.zoomed()) touch.reset();
       else if (inFocus()) immersive();
-      else navigate(returnUrl());
+      else navigate(contentsUrl());
       return;
     }
     if (inDrawer() && key === "i") return closeOverlays();
