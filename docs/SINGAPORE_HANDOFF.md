@@ -1,5 +1,7 @@
 # Between facades · 新加坡画册
 
+新加坡为第 3 册，承接日本，封底之后返回首页。旅程区显示「新加坡·2026」。本册页序与照片资源不变，根目录构建及 26 项测试通过。
+
 新加坡册已完成 23 个正文跨页。与日本册共用 `homepage/quiet/`，从仓库根目录运行 `npm run dev` 后可打开[画册目录](http://127.0.0.1:4180/journeys/singapore/)或[从封面开始](http://127.0.0.1:4180/journeys/singapore/view/)。分支和验收流程见 [AGENTS.md](../AGENTS.md)。
 
 ## 定稿页序

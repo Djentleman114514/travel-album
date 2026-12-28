@@ -1021,6 +1021,26 @@ test("journeys reveal resets only after returning to the homepage hero", async (
   }
 });
 
+test("Fragments opens on SCU and shows only the selected name and year in the directory", async () => {
+  const { doc, click, cleanup } = await bootQuietApp();
+  try {
+    assert.equal(doc.querySelector(".signature div").textContent, "拾零");
+    assert.equal(doc.querySelector(".signature h1").textContent, "Fragments");
+    assert.equal(doc.querySelector(".signature p"), null);
+    const tabs = doc.querySelectorAll(".catalog-item");
+    assert.deepEqual(tabs.map(tab => tab.dataset.slug), ["scu", "japan", "singapore"]);
+    assert.equal(doc.querySelector(".catalog-item.active").dataset.slug, "scu");
+    for (const [i, label] of ["四川大学·2026", "日本·2026", "新加坡·2026"].entries()) {
+      if (i) click(tabs[i]);
+      assert.equal(doc.querySelector(".stage-detail").textContent.trim(), label);
+      assert.equal(doc.querySelector(".stage-book.active").id, tabs[i].dataset.slug);
+      assert.equal(doc.querySelector(".ordinal-current").textContent, "0" + (i + 1));
+    }
+  } finally {
+    cleanup();
+  }
+});
+
 test("regression #1: browser back during active transitions keeps URL, view, active album and shortcuts synchronized", async () => {
   const { win, doc, MiniEvent, wait, click, errors, cleanup } = await bootQuietApp({
     initialUrl: "http://127.0.0.1:4180/#journeys",
@@ -1028,6 +1048,7 @@ test("regression #1: browser back during active transitions keeps URL, view, act
   });
   try {
     assert.equal(win.scrollY, 900);
+    click(doc.querySelector('.catalog-item[data-slug="japan"]'));
     const startTransition = doc.startViewTransition;
     let openedAtSnapshot = false;
     doc.startViewTransition = callback => {
@@ -1045,7 +1066,7 @@ test("regression #1: browser back during active transitions keeps URL, view, act
     win.history.back();
     await wait(120);
     assert.equal(win.location.pathname + win.location.hash, "/#journeys");
-    assert.equal(doc.title, "Photographs · 摄影");
+    assert.equal(doc.title, "Fragments · 拾零");
     assert.equal(win.scrollY, 900);
     assert.equal(doc.querySelector(".catalog-item.active")?.dataset.slug, "japan");
 
@@ -1514,7 +1535,7 @@ test("standard albums/<slug>/album.json builds, versions, routes and renders wit
     await writeFile(join(kyotoDir, "spreads/02.png"), spread2Buf);
     await writeFile(join(kyotoDir, "album.json"), JSON.stringify({
       id: "quiet-temples",
-      order: 3,
+      order: 4,
       title: "Kyoto",
       zh: "京都",
       subtitle: "Quiet Temples",
@@ -1571,7 +1592,7 @@ test("standard albums/<slug>/album.json builds, versions, routes and renders wit
       // Homepage directory shows 3 albums and switches metadata dynamically
       assert.deepEqual(doc.querySelectorAll(".catalog-item").map(el => el.dataset.slug), ["japan", "singapore", "kyoto"]);
       click(doc.querySelector('.catalog-item[data-slug="kyoto"]'));
-      assert.match(doc.querySelector(".detail-meta").textContent, /2027.*2 Spreads/);
+      assert.equal(doc.querySelector(".detail-meta").textContent, "京都·2027");
       assert.match(doc.querySelector("footer").textContent, /© 2027/);
 
       // Album page applies custom featurePosition, surface theme, and year

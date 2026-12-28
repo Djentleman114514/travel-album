@@ -168,6 +168,7 @@ const header = `<header class="topbar"><a class="mark" href="/" aria-label="首�
 const latestYear = Math.max(2026, ...albums.map(album => Number.parseInt(album.year, 10) || 2026));
 const footer = `<footer>${nav}<small>© ${latestYear}</small></footer>`;
 const albumYear = album => album.year ?? 2026;
+const catalogLabel = album => `${album.zh}·${albumYear(album)}`;
 const countZh = n => ["零", "一", "两", "三", "四", "五", "六", "七", "八", "九", "十"][n] || String(n);
 const setAlbumTheme = album => {
   if (album?.accent) document.documentElement.style.setProperty("--accent", album.accent);
@@ -248,7 +249,7 @@ function observeNav(signal) {
 }
 
 function home(route, { signal, restoredState, closingSlug } = {}) {
-  document.title = "Photographs · 摄影";
+  document.title = "Fragments · 拾零";
   setAlbumTheme(null);
 
   const hashIndex = albums.findIndex(album => route.hash === "#" + album.slug);
@@ -273,9 +274,8 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
   app.innerHTML = `${header}<section class="hero">
     <div class="slides"></div>
     <div class="signature">
-      <div>摄影</div>
-      <h1>Photographs</h1>
-      <p>城市 <b>·</b> 旅行 <b>·</b> 夜色</p>
+      <div>拾零</div>
+      <h1>Fragments</h1>
     </div>
     ${scrollCue(journeysHref)}
   </section>
@@ -293,9 +293,7 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
       </div>
       <div class="stage-detail" aria-live="polite">
         <i class="rule"></i>
-        <div class="subtitle"><span class="detail-zh">${initialAlbum.zh}</span> <b>·</b> <em class="detail-sub">${initialAlbum.subtitle}</em></div>
-        <p class="detail-intro">${initialAlbum.intro}</p>
-        <small class="detail-meta">${albumYear(initialAlbum)} &nbsp; · &nbsp; ${initialAlbum.count} Spreads</small>
+        <div class="detail-meta">${catalogLabel(initialAlbum)}</div>
       </div>
     </div>
     <div class="stage-showcase">
@@ -393,10 +391,7 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
     stageDots[active]?.classList.add("active");
     $(".ordinal-current").textContent = pad(album.number);
 
-    $(".detail-zh").textContent = album.zh;
-    $(".detail-sub").textContent = album.subtitle;
-    $(".detail-intro").textContent = album.intro;
-    $(".detail-meta").innerHTML = `${albumYear(album)} &nbsp; · &nbsp; ${album.count} Spreads`;
+    $(".detail-meta").textContent = catalogLabel(album);
     if (!reduced.matches) {
       stageDetail.getAnimations().forEach(a => a.cancel());
       stageDetail.animate(
@@ -675,7 +670,7 @@ function albumPage(route, { signal, restoredState, initialSlide } = {}) {
 }
 
 function about({ signal, restoredState } = {}) {
-  document.title = "关于 · Photographs";
+  document.title = "关于 · Fragments";
   setAlbumTheme(null);
   const aboutPage = findSpread(...ABOUT_SPREAD)?.page
     || albums.find(a => a.featurePage)?.featurePage

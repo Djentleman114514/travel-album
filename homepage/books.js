@@ -22,7 +22,7 @@ export const heroPhotos = [
 export const books = [
   {
     id: "after-the-lights",
-    order: 1,
+    order: 2,
     title: "Japan",
     slug: "japan",
     zh: "日本",
@@ -37,7 +37,7 @@ export const books = [
   },
   {
     id: "between-facades",
-    order: 2,
+    order: 3,
     title: "Singapore",
     slug: "singapore",
     zh: "新加坡",

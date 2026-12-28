@@ -1,5 +1,7 @@
 # After the Lights · 日本旅行相册
 
+日本为第 2 册，承接川大，下一册为新加坡。旅程区显示「日本·2026」。本册页序与照片资源不变，根目录构建及 26 项测试通过。
+
 本目录保存画册清单与素材。开发和测试统一使用[仓库根目录](../README.md)的命令。先运行 `npm run build`，再运行 `npm test` 和 `python3 serve.py --no-browser`。
 
 [相册目录](http://127.0.0.1:4180/journeys/japan/) · [从封面开始](http://127.0.0.1:4180/journeys/japan/view/) · [第 14 跨页](http://127.0.0.1:4180/journeys/japan/view/#14)
