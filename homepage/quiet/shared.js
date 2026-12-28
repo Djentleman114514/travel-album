@@ -112,6 +112,15 @@ export function saved(book) {
     if (Array.isArray(value?.seen)) {
       const count = book.count;
       const oldCount = value.count || 22;
+      if (book.slug === "scu" && count === 31 && [24, 25].includes(oldCount)) {
+        // The 24-spread sample also predates the waterbird. Keep both covers in the map.
+        const added = new Set(["pottery", "keepsakes", "corridor", "highrise", "fallen", "afterglow"]);
+        if (oldCount === 24) added.add("waterbird");
+        const positions = book.pages.map((page, i) => added.has(page.id) ? null : i)
+          .filter(i => i !== null);
+        const seen = value.seen.filter(n => Number.isInteger(n) && n >= 1 && n <= oldCount);
+        return saveReading(book, positions[value.position] ?? 0, new Set(seen.map(n => positions[n])));
+      }
       if (book.slug === "singapore" && count === 23 && !value.orderVersion && [22, 23].includes(oldCount)) {
         // Apply the s03b insertion first, then move Little India Arcade from #22 to #13.
         const shift = n => {

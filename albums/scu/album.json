@@ -34,9 +34,24 @@
       "file": "spreads/books.webp"
     },
     {
+      "id": "pottery",
+      "title": "蓝杯与陶碗",
+      "file": "spreads/pottery.webp"
+    },
+    {
+      "id": "keepsakes",
+      "title": "陶偶与中秋礼盒",
+      "file": "spreads/keepsakes.webp"
+    },
+    {
       "id": "stairs",
       "title": "楼梯与连廊",
       "file": "spreads/stairs.webp"
+    },
+    {
+      "id": "corridor",
+      "title": "廊下斜阳",
+      "file": "spreads/corridor.webp"
     },
     {
       "id": "glass",
@@ -84,6 +99,11 @@
       "file": "spreads/jacaranda.webp"
     },
     {
+      "id": "highrise",
+      "title": "楼顶与云",
+      "file": "spreads/highrise.webp"
+    },
+    {
       "id": "cloud",
       "title": "积云",
       "file": "spreads/cloud.webp"
@@ -109,6 +129,11 @@
       "file": "spreads/leaves.webp"
     },
     {
+      "id": "fallen",
+      "title": "天桥与落叶",
+      "file": "spreads/fallen.webp"
+    },
+    {
       "id": "rooftops",
       "title": "暮 · Dusk",
       "file": "spreads/rooftops.webp"
@@ -122,6 +147,11 @@
       "id": "reflection",
       "title": "桥面与桥下",
       "file": "spreads/reflection.webp"
+    },
+    {
+      "id": "afterglow",
+      "title": "云隙晚照",
+      "file": "spreads/afterglow.webp"
     },
     {
       "id": "lake",

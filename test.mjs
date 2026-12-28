@@ -1299,6 +1299,37 @@ test("regression #4: homepage hero auto-rotates original photos without captions
   }
 });
 
+test("SCU preserves both five-chapter samples' reading positions and leaves inserted spreads unread", async () => {
+  const { win, cleanup } = await bootQuietApp();
+  try {
+    const { saved } = win.__modules["shared.js"];
+    const book = win.__modules["catalog.js"].albums.find(b => b.slug === "scu");
+    const previous = [
+      "dedication", "introduction", "balcony", "books", "stairs", "glass", "cosmos", "glance",
+      "tilt", "waterbird", "blossom", "speaker", "clock", "jacaranda", "cloud", "ginkgo",
+      "railing", "bridge", "leaves", "rooftops", "sunlight", "reflection", "lake", "lamps", "closing",
+    ];
+    for (const ids of [previous, previous.filter(id => id !== "waterbird")]) {
+      const count = ids.length;
+      const seen = ids.map((_, i) => i + 1);
+      for (let position = 0; position <= count + 1; position++) {
+        win.localStorage.setItem("scu-reading", JSON.stringify({ count, position, seen }));
+        const record = saved(book);
+        assert.equal(record.count, 31);
+        if (position > 0 && position <= count) {
+          assert.equal(book.pages[record.position].id, ids[position - 1]);
+        } else {
+          assert.equal(record.position, position === 0 ? 0 : book.count + 1);
+        }
+        assert.deepEqual(Array.from(record.seen, n => book.pages[n].id), ids);
+        assert.equal(saved(book).position, record.position);
+      }
+    }
+  } finally {
+    cleanup();
+  }
+});
+
 test("Singapore resumes the same photos after moving Little India Arcade next to Serangoon Road", async () => {
   const { win, cleanup } = await bootQuietApp();
   try {
