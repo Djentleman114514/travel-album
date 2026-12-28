@@ -1602,7 +1602,8 @@ test("standard albums/<slug>/album.json builds, versions, routes and renders wit
       assert.equal(doc.querySelector(".album-hero .feature").src, kyoto.pages[kyoto.feature].src);
       assert.equal(doc.documentElement.style.getPropertyValue("--bg"), "#12100e");
       assert.match(doc.querySelector(".description").textContent, /Vol\. 03/);
-      assert.match(doc.querySelector(".description").textContent, /2027.*2 Spreads/);
+      assert.match(doc.querySelector(".description").textContent, /京都\s*·\s*Quiet Temples/);
+      assert.doesNotMatch(doc.querySelector(".description").textContent, /2027|Spreads/i);
 
       // Viewer opens cleanly with dynamic year and 2 spreads
       await win.__modules["main.js"].navigate("http://127.0.0.1:4180/journeys/kyoto/view/#2");
@@ -1623,5 +1624,88 @@ test("standard albums/<slug>/album.json builds, versions, routes and renders wit
     }
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("turning past the last page of the final album returns to the journeys selector", async () => {
+  const { win, doc, MiniEvent, wait, errors, cleanup } = await bootQuietApp({
+    initialUrl: "http://127.0.0.1:4180/journeys/singapore/view/#24",
+  });
+  try {
+    assert.equal(doc.querySelector(".panel .following")?.getAttribute("href"), "/#journeys");
+    win.dispatchEvent(new MiniEvent("keydown", { key: "ArrowRight" }));
+    await wait(220);
+    assert.equal(win.location.pathname + win.location.hash, "/#journeys");
+    assert.ok(doc.querySelector("#journeys"), "should render the album selection stage");
+    assert.equal(win.scrollY, 900, "should land on the journeys stage rather than the hero top");
+    assert.deepEqual(errors, []);
+  } finally {
+    cleanup();
+  }
+});
+
+test("viewer directory drawer stays collapsed by default across desktop viewports and opens/closes on demand", async () => {
+  const viewerCss = await readFile(built("quiet/viewer.css"), "utf8");
+  assert.doesNotMatch(viewerCss, /150dvh\s*\+\s*260px/, "wide desktop screens must not auto-dock an unclosable sidebar");
+  assert.match(viewerCss, /\.panel\s*\{[^}]*position:\s*absolute;[^}]*visibility:\s*hidden;/s);
+
+  const { win, doc, MiniEvent, click, errors, cleanup } = await bootQuietApp({
+    initialUrl: "http://127.0.0.1:4180/journeys/scu/view/#5",
+  });
+  try {
+    const app = doc.querySelector("#app");
+    const stage = doc.querySelector(".stage");
+    assert.equal(app.classList.contains("drawer"), false, "drawer must start closed");
+    assert.equal(stage.inert, false);
+    click(doc.querySelector(".rail .menu"));
+    assert.equal(app.classList.contains("drawer"), true, "clicking menu opens drawer");
+    assert.equal(stage.inert, true);
+    assert.equal(doc.activeElement, doc.querySelector(".panel .close"));
+    click(doc.querySelector(".panel .close"));
+    assert.equal(app.classList.contains("drawer"), false, "clicking close button dismisses drawer");
+    assert.equal(stage.inert, false);
+    win.dispatchEvent(new MiniEvent("keydown", { key: "i" }));
+    assert.equal(app.classList.contains("drawer"), true, "pressing I opens drawer even when static style mock is present");
+    win.dispatchEvent(new MiniEvent("keydown", { key: "Escape" }));
+    assert.equal(app.classList.contains("drawer"), false, "pressing Escape dismisses drawer");
+    assert.deepEqual(errors, []);
+  } finally {
+    cleanup();
+  }
+});
+
+test("album intros use SCU life for SCU and omit year and spread count across all albums", async () => {
+  for (const [slug, expectedSub, expectIntro] of [
+    ["scu", "SCU life", false],
+    ["japan", "After the Lights", true],
+    ["singapore", "Between facades", true],
+  ]) {
+    const { doc, errors, cleanup } = await bootQuietApp({
+      initialUrl: `http://127.0.0.1:4180/journeys/${slug}/`,
+    });
+    try {
+      const desc = doc.querySelector(".album-hero .description");
+      assert.equal(desc.querySelector(".subtitle em").textContent, expectedSub);
+      assert.equal(Boolean(desc.querySelector("p")), expectIntro);
+      assert.doesNotMatch(desc.textContent, /2026|Spreads|摄影样册|成都/i);
+      if (slug === "singapore") {
+        assert.equal(doc.querySelector(".next-journey")?.getAttribute("href"), "/#journeys");
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      cleanup();
+    }
+  }
+
+  const { doc, errors, cleanup } = await bootQuietApp({
+    initialUrl: "http://127.0.0.1:4180/about/",
+  });
+  try {
+    const aboutText = doc.querySelector(".about")?.textContent || "";
+    assert.match(aboutText, /四川大学《SCU life》。/);
+    assert.doesNotMatch(aboutText, /摄影样册|《SCU life》，/);
+    assert.deepEqual(errors, []);
+  } finally {
+    cleanup();
   }
 });

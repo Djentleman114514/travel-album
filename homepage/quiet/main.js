@@ -178,9 +178,7 @@ const setAlbumTheme = album => {
 };
 const info = album => `<h2>${album.title}</h2>
   <i class="rule"></i>
-  <div class="subtitle">${album.zh} <b>·</b> <em>${album.subtitle}</em></div>
-  <p>${album.intro}</p>
-  <small>${albumYear(album)} &nbsp; · &nbsp; ${album.count} Spreads</small>`;
+  <div class="subtitle">${album.zh} <b>·</b> <em>${album.subtitle}</em></div>${album.intro ? `\n  <p>${album.intro}</p>` : ""}`;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const normalizePath = pathname => {
@@ -541,8 +539,6 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
   stageObserver.observe(journeysEl);
   signal.addEventListener("abort", () => stageObserver.disconnect());
 
-  observeNav(signal);
-
   if (restoredState && typeof restoredState.scrollY === "number" && !closingSlug) {
     if (restoredState.scrollY > innerHeight * 0.2 || shouldShowStage) hydrateAlbum(active, true);
     window.scrollTo({ top: restoredState.scrollY, behavior: "instant" });
@@ -552,6 +548,7 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
   } else {
     window.scrollTo({ top: 0, behavior: "instant" });
   }
+  observeNav(signal);
   syncTabScroll(catalogButtons[active]);
 
   addEventListener("hashchange", () => {
@@ -592,9 +589,9 @@ function albumPage(route, { signal, restoredState, initialSlide } = {}) {
   <section id="contents"><div class="heading"><h1>Contents</h1><small>01 — ${pad(book.count)}</small></div>
     ${contents(book)}
   </section>
-  <a class="next-journey" href="${next?.path || "/"}" style="background-image:url('${nextFeature}')">
-    <small>${next ? "Next journey" : "Back home"}</small>
-    <span>${next?.title || "Home"}</span> ${next?.zh || "首页"} ${arrow()}
+  <a class="next-journey" href="${next?.path || journeysHref}" style="background-image:url('${nextFeature}')">
+    <small>${next ? "Next journey" : "All journeys"}</small>
+    <span>${next?.title || "Journeys"}</span> ${next?.zh || "旅程"} ${arrow()}
   </a>${footer}`;
 
   function mark(tile) {
@@ -677,7 +674,7 @@ function about({ signal, restoredState } = {}) {
     || albums[0]?.pages?.[0];
   const aboutStyle = aboutPage ? ` style="background-image:url('${mediaSrc(aboutPage)}')"` : "";
   const summary = `${countZh(albums.length)}段旅程，${countZh(albums.length)}本画册。`
-    + albums.map(a => `${a.zh}《${a.subtitle}》，${a.intro}`).join("");
+    + albums.map(a => a.intro ? `${a.zh}《${a.subtitle}》，${a.intro}` : `${a.zh}《${a.subtitle}》。`).join("");
   app.innerHTML = `${header}
     <section class="about-image"${aboutStyle}>
       <h1>从亮灯的街道，一路走到海边。</h1>

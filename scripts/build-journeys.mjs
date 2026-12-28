@@ -80,10 +80,13 @@ function loadStandardAlbum(albumsDir, folder) {
   const id = raw.id || slug;
   if (!SLUG_RE.test(slug)) throw new Error(`Invalid album slug "${slug}" in ${manifestPath}`);
   if (!SLUG_RE.test(id)) throw new Error(`Invalid album id "${id}" in ${manifestPath}`);
-  for (const field of ["title", "zh", "subtitle", "intro", "accent", "frontCover", "backCover"]) {
+  for (const field of ["title", "zh", "subtitle", "accent", "frontCover", "backCover"]) {
     if (typeof raw[field] !== "string" || !raw[field].trim()) {
       throw new Error(`Missing "${field}" in ${manifestPath}`);
     }
+  }
+  if (raw.intro !== undefined && typeof raw.intro !== "string") {
+    throw new Error(`Invalid "intro" in ${manifestPath}`);
   }
   if (!Array.isArray(raw.spreads) || raw.spreads.length === 0) {
     throw new Error(`Album "${slug}" must define at least one spread in ${manifestPath}`);
@@ -144,7 +147,7 @@ function loadStandardAlbum(albumsDir, folder) {
     year: raw.year ?? 2026,
     accent: raw.accent,
     feature,
-    intro: raw.intro,
+    intro: typeof raw.intro === "string" ? raw.intro.trim() : "",
     reader: `/journeys/${slug}/view/`,
     pageCount: spreads.length * 2 + 2,
   };

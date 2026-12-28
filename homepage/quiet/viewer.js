@@ -16,8 +16,8 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
   const viewerPath = book.path + "view/";
   const record = saved(book);
   const seen = new Set(record.seen);
-  const nextPath = next?.path || "/";
-  const destination = next?.title || "Home";
+  const nextPath = next?.path || "/#journeys";
+  const destination = next?.title || "Journeys";
   const numbers = book.pages.slice(1, -1).map((item, i) =>
     `<button data-to="${i + 1}" title="${item.title}">${pad(i + 1)}</button>`).join("");
   const albumLink = `<a class="return label" href="${book.path}" aria-label="返回相册首页">${arrow("left")}<span>Back</span></a>`;
@@ -108,7 +108,6 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
   function toggleMenu() {
     if (!isActiveView()) return;
     if (inDrawer()) return closeOverlays();
-    if (!inFocus() && $(".panel").offsetWidth && getComputedStyle($(".panel")).position !== "absolute") return toggleGrid();
     app.classList.add("drawer");
     stage.inert = true;
     $(".panel .close").focus({ preventScroll: true });
@@ -326,7 +325,7 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
   function step(direction, quick) {
     if (!isActiveView()) return;
     if (direction > 0 && page === max) {
-      navigate(next ? next.path + "view/" : "/");
+      navigate(next ? next.path + "view/" : "/#journeys");
     } else {
       draw(page + direction, quick, direction);
     }

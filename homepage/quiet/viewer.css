@@ -1,8 +1,6 @@
 .reading { overflow: hidden; overscroll-behavior: none; }
 .reading #app {
-  --space: calc(100vw - 150dvh);
-  --side: clamp(0px, var(--space), 420px);
-  display: grid; grid-template-columns: var(--side) minmax(0, 1fr);
+  display: grid; grid-template-columns: 64px minmax(0, 1fr);
   position: fixed; inset: 0; height: 100dvh; width: 100%; isolation: isolate; overflow: clip;
   transition: grid-template-columns .5s var(--ease);
 }
@@ -25,8 +23,11 @@
   transition: transform .45s var(--ease), opacity .3s; border-right: 1px solid var(--faint);
 }
 .panel {
-  width: var(--side); padding: 4dvh clamp(20px, 1.65vw, 36px); gap: 2dvh; overflow: auto;
-  scrollbar-width: thin; container-type: inline-size;
+  position: absolute; left: 0; top: 0; width: min(340px, 85vw);
+  padding: 4dvh clamp(20px, 1.65vw, 36px); gap: 2dvh; overflow: auto;
+  scrollbar-width: thin; scrollbar-color: rgb(238 234 226 / .24) transparent;
+  container-type: inline-size;
+  transform: translateX(-105%); visibility: hidden;
 }
 .tools, .mobile-bar, .return, .following, .covers, .sheet-head, .status {
   display: flex; gap: 16px; align-items: center;
@@ -38,7 +39,7 @@
 .return { gap: 9px; margin-right: auto; min-height: 36px; }
 .return .arrow { width: 24px; }
 .tools { gap: 8px; }
-.tools .close, .rail, .mobile-bar, .rotate { display: none; }
+.tools .close, .mobile-bar, .rotate { display: none; }
 .identity h1 { font: 400 22cqw/1.08 var(--serif); text-transform: uppercase; margin-top: 12px; }
 .identity .rule { margin: 2.2dvh 0; width: 20%; }
 .identity em { font-size: clamp(19px, 9cqw, 32px); }
@@ -83,7 +84,7 @@
 }
 .status { font: 400 clamp(19px, 1.6vw, 30px) var(--serif); text-shadow: 0 1px 3px #0006; }
 .status em { margin-left: auto; font-size: .95em; }
-.status button { display: none; pointer-events: auto; }
+.status button { display: grid; pointer-events: auto; }
 .progress { position: relative; height: 30px; display: grid; align-items: center; pointer-events: auto; }
 .track { height: 3px; background: #ffffff55; }
 .track i { display: block; height: 100%; background: var(--accent); transition: width .22s; }
@@ -103,21 +104,13 @@
 .sheet .active img { outline: 4px solid var(--accent); outline-offset: -4px; }
 .reading #app.immersive { grid-template-columns: 0px minmax(0,1fr); }
 .immersive :is(.panel,.rail) { transform: translateX(-105%); visibility: hidden; }
-.immersive .status button { display: grid; }
 .immersive .expand { color: var(--accent); }
-@media (width < calc(150dvh + 260px)) {
-  .reading #app { grid-template-columns: 64px minmax(0,1fr); }
-  .rail { display: flex; }
-  .panel { position: absolute; left: 0; transform: translateX(-105%); visibility: hidden; }
-  .status button { display: grid; }
-}
 @media (width < calc(150dvh + 64px)) {
   .reading #app { grid-template-columns: 0px minmax(0,1fr); }
   .rail { position: absolute; top: 0; left: 0; background: #09090980; }
   .idle .rail { opacity: 0; pointer-events: none; }
 }
 .drawer .panel {
-  position: absolute; left: 0; top: 0; width: min(340px, 85vw);
   transform: none; visibility: visible; background: #0f1011bb;
   backdrop-filter: blur(26px) saturate(140%); animation: drawer .4s var(--ease);
 }
