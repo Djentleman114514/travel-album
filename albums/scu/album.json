@@ -1,0 +1,92 @@
+{
+  "id": "scu",
+  "order": 3,
+  "title": "川大路二段",
+  "year": 2026,
+  "zh": "四川大学",
+  "subtitle": "成都",
+  "intro": "摄影样册",
+  "accent": "#e9b67c",
+  "surface": "#0a0d0e",
+  "frontCover": "front.webp",
+  "backCover": "back.webp",
+  "feature": "glass",
+  "featurePosition": "54% center",
+  "spreads": [
+    {
+      "id": "dedication",
+      "title": "献词",
+      "file": "spreads/dedication.webp"
+    },
+    {
+      "id": "introduction",
+      "title": "简述",
+      "file": "spreads/introduction.webp"
+    },
+    {
+      "id": "glass",
+      "title": "玻璃幕墙",
+      "file": "spreads/glass.webp"
+    },
+    {
+      "id": "windows",
+      "title": "书脊与窗格",
+      "file": "spreads/windows.webp"
+    },
+    {
+      "id": "stairs",
+      "title": "楼梯与光影",
+      "file": "spreads/stairs.webp"
+    },
+    {
+      "id": "glance",
+      "title": "墙边的猫",
+      "file": "spreads/glance.webp"
+    },
+    {
+      "id": "jacaranda",
+      "title": "蓝花楹",
+      "file": "spreads/jacaranda.webp"
+    },
+    {
+      "id": "clock",
+      "title": "灯架与钟楼",
+      "file": "spreads/clock.webp"
+    },
+    {
+      "id": "reflection",
+      "title": "积云与倒影",
+      "file": "spreads/reflection.webp"
+    },
+    {
+      "id": "passage",
+      "title": "连廊",
+      "file": "spreads/passage.webp"
+    },
+    {
+      "id": "leaves",
+      "title": "银杏",
+      "file": "spreads/leaves.webp"
+    },
+    {
+      "id": "rooftops",
+      "title": "楼顶与飞鸟",
+      "file": "spreads/rooftops.webp"
+    },
+    {
+      "id": "lake",
+      "title": "湖面",
+      "file": "spreads/lake.webp"
+    },
+    {
+      "id": "lamps",
+      "title": "路灯",
+      "file": "spreads/lamps.webp"
+    },
+    {
+      "id": "closing",
+      "title": "致谢",
+      "file": "spreads/closing.webp"
+    }
+  ]
+}
