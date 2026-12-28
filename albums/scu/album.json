@@ -59,6 +59,11 @@
       "file": "spreads/tilt.webp"
     },
     {
+      "id": "waterbird",
+      "title": "水鸟",
+      "file": "spreads/waterbird.webp"
+    },
+    {
       "id": "blossom",
       "title": "花枝",
       "file": "spreads/blossom.webp"
