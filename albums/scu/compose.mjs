@@ -76,6 +76,93 @@ function chapterTitle(title) {
       font-style="italic" font-size="46" fill="#e8dfd0">${escapeXml(english)}</text>`);
 }
 
+// Caption positions belong to the spread. Words stay keyed to the original photograph.
+const placements = {
+  books: [[281, 352, "columns"]],
+  windows: [[1344, 706, "vertical"]],
+  stairs: [[1195, 295, "columns"]],
+  walkway: [[173, 303, "vertical"]],
+  corridor: [[295, 370, "columns"]],
+  glass: ["below"],
+  waterbird: [[1272, 656]],
+  blossom: ["below"],
+  jacaranda: ["below"],
+  highrise: [[1344, 325, "vertical"]],
+  cloud: ["below"],
+  ginkgo: ["chapter"],
+  railing: [null, "below"],
+  bridge: [null, "below"],
+  leaves: ["below"],
+  fallen: [[270, 623, "vertical"]],
+  sunlight: [[1344, 625, "vertical"]],
+  reflection: ["below"],
+  afterglow: [[1228, 571]],
+  lake: ["below"],
+  lamps: ["below"],
+  avenue: [[206, 702]],
+};
+
+function caption(text, placement, image) {
+  const { left, top, width: w, height: h } = image;
+  const latin = /^[a-z]+$/i.test(text);
+  const ink = "#e4ded1";
+  if (Array.isArray(placement)) {
+    const [x, y, style] = placement;
+    if (style === "vertical") {
+      return Array.from(text, (ch, i) => type(ch, x, y + i * 49, 31, 0, ink)).join("");
+    }
+    if (style === "columns") {
+      // Read down the right column first. Hang its comma high in the last cell.
+      const columns = text.split(/(?<=，)/u);
+      return columns.map((line, column) => {
+        const cx = x + (0.5 - column) * 68;
+        const start = y + column * 106;
+        return Array.from(line, (ch, i) => ch === "，"
+          ? type(ch, cx + 15, start + i * 44 - 12, 28, 0, ink)
+          : type(ch, cx, start + i * 44, 30, 0, ink)).join("");
+      }).join("");
+    }
+    return latin ? italic(text, x, y) : type(text, x, y, 29, 5, ink);
+  }
+  if (placement === "chapter") return type(text, 384, 871, 26, 2, ink);
+  const gap = height - top - h;
+  const y = top + h + Math.min(52, gap / 2) + 9;
+  const x = left + w / 2;
+  if (latin) return italic(text, x, y);
+  return type(text, x, y, 27, text.length > 15 ? 1 : 2, ink);
+}
+
+function italic(text, x, y) {
+  return `<text x="${x}" y="${y}" text-anchor="middle" font-family="Baskerville, serif"
+    font-style="italic" font-size="35" letter-spacing="2" fill="#e4ded1">${escapeXml(text)}</text>`;
+}
+
+function introduction() {
+  let y = 242;
+  const lines = copy.introduction.split("\n").map(line => {
+    const markup = type(line, 82, y, 26, 1, "#e7e1d6", "start");
+    y += line ? 51 : 22;
+    return markup;
+  });
+  if (y > 877) throw new Error("Introduction exceeds the space above the signature");
+  return type(album.title, 82, 130, 43, 9, "#f3eddf", "start") + lines.join("") +
+    type(copy.colophon, 82, 887, 24, 2, "#c9bda9", "start");
+}
+
+// Check actual glyph bounds after shaping, including fallback fonts on another machine.
+async function checkCaption(layer, images, id) {
+  const { info } = await sharp(layer.input).trim({ threshold: 1 }).png().toBuffer({ resolveWithObject: true });
+  const x = -info.trimOffsetLeft;
+  const y = -info.trimOffsetTop;
+  const right = x + info.width;
+  const bottom = y + info.height;
+  if (x < 23 || right > width - 23 || y < 18 || bottom > height - 18 ||
+    images.some(img => right + 12 > img.left && x < img.left + img.width + 12 &&
+      bottom + 12 > img.top && y < img.top + img.height + 12)) {
+    throw new Error("Text touches a photograph or page edge in " + id);
+  }
+}
+
 async function render({ id, file, title }, w = width) {
   const layers = [];
   const chapter = title?.includes(" · ");
@@ -106,13 +193,21 @@ async function render({ id, file, title }, w = width) {
   } else if (id === "dedication") {
     layers.push(overlay(paragraph(copy.dedication, 773, 516, 24, 4, 42, 84, 9)));
   } else if (id === "introduction") {
-    layers.push(overlay(
-      type(album.title, 108, 228, 44, 10, "#f3eddf", "start") +
-      paragraph(copy.introduction || "……", 110, 531, 17, 9, 30, 60, 2, "start") +
-      type(String(album.year), 110, 879, 26, 5, "#cec6b1", "start", "Baskerville, serif")
-    ));
+    const opening = overlay(introduction());
+    await checkCaption(opening, images, id);
+    layers.push(opening);
   } else if (id === "closing") {
-    layers.push(overlay(paragraph(copy.closing, 771, 908, 27, 3, 35, 56, 6)));
+    layers.push(overlay(paragraph(copy.closing, 768, 923, 27, 3, 35, 56, 5)));
+  }
+
+  for (const [index, image] of images.entries()) {
+    const source = layouts[id][index][0];
+    const text = copy.captions[source];
+    if (!text) continue;
+    const position = placements[id]?.[index] ?? "below";
+    const layer = overlay(caption(text, position, image));
+    await checkCaption(layer, images, id);
+    layers.push(layer);
   }
 
   await sharp({ create: { width: w, height, channels: 3, background: "#090909" } })
@@ -152,6 +247,7 @@ if (heroOnly) {
     for (const hero of album.heroPhotos ?? []) await renderHero(hero);
   }
   for (const spread of album.spreads) {
-    if (!copyOnly || Object.hasOwn(copy, spread.id)) await render(spread);
+    // Repaint cleared captions too, even when the last text on a spread was removed.
+    await render(spread);
   }
 }

@@ -1360,6 +1360,38 @@ test("regression #4: homepage hero auto-rotates original photos without captions
   }
 });
 
+test("SCU keeps the scrubber manual and omits its duplicate title, including during scrubbing", async () => {
+  const { win, doc, MiniEvent, wait, errors, cleanup } = await bootQuietApp({
+    initialUrl: "http://127.0.0.1:4180/journeys/scu/view/#10",
+  });
+  try {
+    const app = doc.querySelector("#app");
+    const canvas = doc.querySelector(".canvas");
+    assert.ok(doc.querySelector(".hud.manual"));
+    assert.equal(doc.querySelector(".status em"), null);
+    assert.equal(app.classList.contains("controls"), false);
+    for (const type of ["pointerdown", "pointerup"]) {
+      canvas.dispatchEvent(new MiniEvent(type, { pointerId: 1, pointerType: "mouse", clientX: 720, clientY: 420, button: 0 }));
+    }
+    await wait(300);
+    assert.equal(app.classList.contains("controls"), true);
+    const slider = doc.querySelector(".progress input");
+    slider.value = "12";
+    slider.oninput();
+    slider.onchange();
+    assert.equal(win.location.hash, "#12");
+    assert.equal(app.classList.contains("controls"), false);
+    win.dispatchEvent(new MiniEvent("keydown", { key: "ArrowRight" }));
+    win.dispatchEvent(new MiniEvent("pointermove", { pointerType: "mouse" }));
+    assert.equal(app.classList.contains("controls"), false);
+    assert.equal(doc.querySelector(".status span").textContent, "13 / 34");
+    assert.equal(slider.getAttribute("aria-valuetext"), "车轮与墙角");
+    assert.deepEqual(errors, []);
+  } finally {
+    cleanup();
+  }
+});
+
 test("SCU preserves previous five-chapter samples' reading positions and leaves inserted spreads unread", async () => {
   const { win, cleanup } = await bootQuietApp();
   try {

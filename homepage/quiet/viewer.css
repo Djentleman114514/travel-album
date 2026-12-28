@@ -160,6 +160,29 @@
   @keyframes rise { from { transform: translateY(100%); } }
   @keyframes hint { 0%,80% { opacity: 1; } 100% { opacity: 0; } }
 }
+/* SCU captions already occupy the lower margin. Only a deliberate toggle or
+   keyboard focus reveals the scrubber. Keep a drag alive across page changes. */
+#app .hud.manual {
+  display: flex; align-items: center; gap: 18px;
+  padding: 0 max(3%, env(safe-area-inset-right)) 0 max(3%, env(safe-area-inset-left));
+  background: none; backdrop-filter: none;
+}
+.hud.manual .status { font-size: 15px; gap: 10px; white-space: nowrap; }
+.hud.manual .progress { flex: 1; height: 36px; }
+.hud.manual .track { height: 2px; translate: 0 8px; }
+.hud.manual .ticks::after { margin-top: -3px; }
+#app:not(.controls) .hud.manual:not(:has(:focus-visible, input:active)) {
+  opacity: 0; transition: none;
+}
+#app:not(.controls) .hud.manual:not(:has(:focus-visible, input:active)) :is(.progress,button) {
+  pointer-events: none;
+}
+@media (orientation: portrait) {
+  #app .hud.manual { padding-bottom: env(safe-area-inset-bottom); }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .hud.manual .track { translate: 0 12px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .rotate { display: none; }
   .drawer .panel, .loaded .full { animation: fade .2s both !important; }

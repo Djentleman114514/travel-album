@@ -11,6 +11,7 @@ const normalizePath = pathname => {
 
 export function viewer(book, next, { signal, navigate = url => location.assign(url) } = {}) {
   const count = book.count;
+  const manualHud = book.slug === "scu";
   const back = count + 1;
   const viewerPath = book.path + "view/";
   const record = saved(book);
@@ -42,8 +43,8 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
     <section class="stage" aria-label="翻阅画册">
       <div class="canvas"></div>
       <div class="mobile-bar">${albumLink}${gallery}${expand}${menu}</div>
-      <div class="hud">
-        <div class="status"><span></span><em></em>${gallery}${expand}</div>
+      <div class="hud${manualHud ? " manual" : ""}">
+        <div class="status"><span></span>${manualHud ? "" : "<em></em>"}${gallery}${expand}</div>
         <div class="progress">
           <div class="track ${count <= 30 ? "segments" : "ticks"}" style="--count:${count}"><i></i></div>
           <input type="range" min="1" max="${count}" value="1" aria-label="跳到跨页">
@@ -150,10 +151,10 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
     const statusSpan = $(".status span");
     const statusEm = $(".status em");
     const trackFill = $(".track i");
-    if (!currentEl || !statusSpan || !statusEm || !trackFill) return;
+    if (!currentEl || !statusSpan || !trackFill) return;
     currentEl.innerHTML = `<span>${label}</span><em>${item.title}</em>`;
     statusSpan.textContent = printed ? label + " / " + count : item.title;
-    statusEm.textContent = printed ? item.title : "";
+    if (statusEm) statusEm.textContent = printed ? item.title : "";
     trackFill.style.width = Math.min(100, 100 * page / count) + "%";
     slider.value = Math.max(1, Math.min(page, count));
     slider.setAttribute("aria-valuetext", item.title);
@@ -411,7 +412,8 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
     const item = book.pages[target];
     if (item) {
       $(".status span").textContent = pad(target) + " / " + count;
-      $(".status em").textContent = item.title;
+      const statusEm = $(".status em");
+      if (statusEm) statusEm.textContent = item.title;
       $(".track i").style.width = Math.min(100, 100 * target / count) + "%";
       showSliderPreview(target, count > 1 ? (target - 1) / (count - 1) : 0);
     }
@@ -425,6 +427,8 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
     clearTimeout(scrubTimer);
     draw(Number(slider.value), true);
   };
+  // A clicked slider must not regain a visible focus ring on the next keyboard turn.
+  if (manualHud) slider.onpointerup = () => slider.blur();
   slider.onpointermove = event => {
     if (!isActiveView() || event.pointerType === "touch") return;
     const bounds = slider.getBoundingClientRect();
