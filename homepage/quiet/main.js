@@ -7,6 +7,19 @@ import { viewer } from "./viewer.js";
 
 export const HERO_INTERVAL_MS = 5500;
 
+function shuffleSlides(slides, previousId) {
+  const order = [...slides];
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  if (order.length > 1 && order[0].id === previousId) {
+    const j = 1 + Math.floor(Math.random() * (order.length - 1));
+    [order[0], order[j]] = [order[j], order[0]];
+  }
+  return order;
+}
+
 albums.forEach((book, i) => {
   book.number = i + 1;
   book.featurePage = book.pages[book.feature];
@@ -384,7 +397,9 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
   // Hero automatic slideshow
   const slidesEl = $(".slides");
   const shouldShowStage = route.path === "/journeys/" || route.hash === "#journeys" || hashIndex >= 0 || Boolean(closingSlug);
-  let current = 0;
+  let lastPhotoId;
+  try { lastPhotoId = sessionStorage.getItem("last-hero-photo"); } catch {}
+  let upcoming = shuffleSlides(slides, lastPhotoId);
   let heroVisible = !shouldShowStage;
   let timer;
   let warmTimer;
@@ -397,15 +412,15 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
     clearTimeout(timer);
     if (signal.aborted || !slidesEl?.isConnected || slides.length < 2) return;
     if (!reduced.matches && !document.hidden && heroVisible && scrollY < innerHeight) {
-      timer = setTimeout(() => show(current + 1), HERO_INTERVAL_MS);
+      timer = setTimeout(show, HERO_INTERVAL_MS);
     }
   }
 
   let pending;
-  async function show(index) {
+  async function show() {
     if (signal.aborted || !slides.length || !slidesEl?.isConnected) return;
-    current = (index + slides.length) % slides.length;
-    const slide = slides[current];
+    const slide = upcoming.shift();
+    if (!upcoming.length) upcoming = shuffleSlides(slides, slide.id);
     const src = mediaSrc(slide);
     const firstSlide = !slidesEl.querySelector("img");
     const img = new Image();
@@ -426,12 +441,13 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
     }
     const previous = [...slidesEl.querySelectorAll("img")];
     slidesEl.append(img);
+    try { sessionStorage.setItem("last-hero-photo", slide.id); } catch {}
     if (previous.length) setTimeout(() => previous.forEach(el => el.remove()), 1700);
     schedule();
     clearTimeout(warmTimer);
     if (slides.length > 1) {
       warmTimer = setTimeout(() => {
-        if (!signal.aborted) predecode(mediaSrc(slides[(current + 1) % slides.length]), "low");
+        if (!signal.aborted) predecode(mediaSrc(upcoming[0]), "low");
       }, 1200);
     }
   }
@@ -445,18 +461,23 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
   });
   heroObserver.observe($(".hero"));
   const stageObserver = new IntersectionObserver(entries => {
-    if (entries.some(e => e.isIntersecting)) {
-      hydrateAlbum(active, true);
-      stageObserver.disconnect();
+    for (const entry of entries) {
+      if (entry.isIntersecting && !stageBooks[active].dataset.hydrated) hydrateAlbum(active, true);
+      // Only prepare an entrance from the hero, never on a direct visit or book close.
+      if (entry.intersectionRatio < .01 && entry.boundingClientRect.top > 0) {
+        journeysEl.classList.add("awaiting-entry");
+      } else if (entry.intersectionRatio >= .18) {
+        journeysEl.classList.remove("awaiting-entry");
+      }
     }
-  }, { threshold: 0.05 });
+  }, { threshold: [.01, .18] });
   stageObserver.observe(journeysEl);
   signal.addEventListener("abort", () => {
     heroObserver.disconnect();
     stageObserver.disconnect();
   });
 
-  if (slides.length) show(0);
+  if (slides.length) show();
   observeNav(signal);
 
   if (restoredState && typeof restoredState.scrollY === "number" && !closingSlug) {

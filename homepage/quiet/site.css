@@ -84,6 +84,41 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
 }
 #journeys + footer { scroll-snap-align: end; }
 
+@media (prefers-reduced-motion: no-preference) {
+  /* Let the photograph recede as the two sections meet. */
+  @supports (animation-timeline: view()) and (animation-range: entry 0% entry 78%) {
+    .hero { view-timeline-name: --hero; }
+    .hero .signature {
+      animation: fade linear reverse both;
+      animation-timeline: --hero;
+      animation-range: exit 5% exit 44%;
+    }
+    .hero::after {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background: linear-gradient(transparent, var(--bg) 95%);
+      animation: fade linear both;
+      animation-timeline: --hero;
+      animation-range: exit 0% exit 32%;
+    }
+    .journeys-stage {
+      animation: fade linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 78%;
+    }
+  }
+
+  .stage-directory, .stage-showcase, .stage-footer {
+    transition: opacity .56s ease-out, transform .8s cubic-bezier(.22, 1, .36, 1);
+  }
+  .stage-showcase { transition-delay: .07s; }
+  .stage-footer { transition-delay: .14s; }
+  .awaiting-entry:not(:focus-within) :is(.stage-directory, .stage-showcase, .stage-footer) {
+    opacity: 0;
+    transform: translateY(clamp(18px, 4svh, 40px));
+    transition: none;
+  }
+}
+
 .journeys-stage {
   grid-template-columns: minmax(300px, 1.05fr) minmax(280px, .95fr);
   padding: 86px 8vw 46px;

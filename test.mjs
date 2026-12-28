@@ -874,6 +874,10 @@ async function bootQuietApp({ initialUrl = "http://127.0.0.1:4180/", reverseAlbu
     removeItem: k => store.delete(k),
   };
 
+  const intersections = new Map();
+  function intersect(target, intersectionRatio, top = 0) {
+    intersections.get(target)?.([{ target, intersectionRatio, isIntersecting: intersectionRatio > 0, boundingClientRect: { top } }]);
+  }
   win = new MiniTarget();
   Object.assign(win, {
     window: null,
@@ -912,8 +916,13 @@ async function bootQuietApp({ initialUrl = "http://127.0.0.1:4180/", reverseAlbu
     AbortController,
     IntersectionObserver: class {
       constructor(cb) { this._cb = cb; }
-      observe(target) { queueMicrotask(() => this._cb([{ isIntersecting: true, target }])); }
-      disconnect() {}
+      observe(target) {
+        intersections.set(target, this._cb);
+        queueMicrotask(() => intersect(target, 1));
+      }
+      disconnect() {
+        for (const [target, cb] of intersections) if (cb === this._cb) intersections.delete(target);
+      }
     },
     Image: class extends MiniElement {
       constructor() { super("img"); }
@@ -970,8 +979,33 @@ async function bootQuietApp({ initialUrl = "http://127.0.0.1:4180/", reverseAlbu
     timers.clear();
   };
 
-  return { win, doc, MiniEvent, wait, click, errors, cleanup };
+  return { win, doc, MiniEvent, wait, click, intersect, errors, cleanup };
 }
+
+test("journeys reveal resets only after returning to the homepage hero", async () => {
+  const { win, doc, intersect, cleanup } = await bootQuietApp({
+    initialUrl: "http://127.0.0.1:4180/#journeys",
+  });
+  try {
+    const stage = doc.querySelector("#journeys");
+    const waiting = () => stage.classList.contains("awaiting-entry");
+    assert.equal(waiting(), false, "a direct link shows the stage immediately");
+    intersect(stage, 0, win.innerHeight);
+    assert.equal(waiting(), true);
+    intersect(stage, .05, 855);
+    assert.equal(waiting(), true, "a small scroll should not start the entrance");
+    intersect(stage, .3, 630);
+    assert.equal(waiting(), false);
+    intersect(stage, 0, -900);
+    assert.equal(waiting(), false, "scrolling to the footer should not reset the entrance");
+    intersect(stage, 0, win.innerHeight);
+    assert.equal(waiting(), true);
+    intersect(stage, 1);
+    assert.equal(waiting(), false, "a fast scroll may skip intermediate frames");
+  } finally {
+    cleanup();
+  }
+});
 
 test("regression #1: browser back during active transitions keeps URL, view, active album and shortcuts synchronized", async () => {
   const { win, doc, MiniEvent, wait, click, errors, cleanup } = await bootQuietApp({
@@ -1164,6 +1198,34 @@ test("opening a book uses its original photo for the transition and album intro 
   }
 });
 
+test("homepage shuffles complete rounds and avoids adjacent repeats on reload and between rounds", async () => {
+  const { win, doc, wait, cleanup } = await bootQuietApp({
+    initialUrl: "http://127.0.0.1:4180/",
+    heroIntervalMs: 12,
+    mutateCatalog: (_albums, slides) => {
+      slides.length = 3;
+      // Force a collision with the previous photo on both shuffles.
+      const draws = [0, 0, 0, .99, .99, 0];
+      Math.random = () => draws.shift() ?? 0;
+      window.sessionStorage = { getItem: () => slides[1].id, setItem() {} };
+    },
+  });
+  try {
+    const { heroSlides } = win.__modules["catalog.js"];
+    const sources = Array.from(heroSlides, slide => slide.src);
+    for (let i = 0; i < 50 && doc.querySelectorAll(".slides img").length < 6; i++) await wait(10);
+    const shown = doc.querySelectorAll(".slides img").map(img => img.src);
+    assert.notEqual(shown[0], sources[1]);
+    assert.notEqual(shown[2], shown[3]);
+    for (const start of [0, 3]) {
+      assert.deepEqual(new Set(shown.slice(start, start + 3)), new Set(sources));
+    }
+    assert.notDeepEqual(shown.slice(0, 3), shown.slice(3, 6));
+  } finally {
+    cleanup();
+  }
+});
+
 test("regression #4: homepage hero auto-rotates original photos without captions or manual controls while keeping about backdrop intact", async () => {
   for (const reverseAlbums of [false, true]) {
     const { win, doc, MiniEvent, wait, errors, cleanup } = await bootQuietApp({
@@ -1180,7 +1242,7 @@ test("regression #4: homepage hero auto-rotates original photos without captions
       assert.equal(doc.querySelector(".hero a.scroll")?.getAttribute("href"), "/#journeys");
 
       const firstImg = doc.querySelector(".slides img:last-child");
-      assert.ok(firstImg?.src.startsWith("/art/hero-japan-coastal-crossing."), `unexpected initial hero slide: ${firstImg?.src}`);
+      assert.ok(win.__modules["catalog.js"].heroSlides.some(slide => slide.src === firstImg?.src));
       assert.equal(firstImg.fetchPriority, "high");
 
       const slugs = doc.querySelectorAll(".catalog-item").map(el => el.dataset.slug);
