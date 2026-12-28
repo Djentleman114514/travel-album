@@ -122,7 +122,8 @@ export function saved(book) {
         const positions = book.pages.map((page, i) => added.has(page.id) ? null : i)
           .filter(i => i !== null);
         const seen = value.seen.filter(n => Number.isInteger(n) && n >= 1 && n <= oldCount);
-        return saveReading(book, positions[value.position] ?? 0, new Set(seen.map(n => positions[n])));
+        const migratedPos = value.position > oldCount ? book.pages.length - 1 : (positions[value.position] ?? 0);
+        return saveReading(book, migratedPos, new Set(seen.map(n => positions[n])));
       }
       if (book.slug === "singapore" && count === 23 && !value.orderVersion && [22, 23].includes(oldCount)) {
         // Apply the s03b insertion first, then move Little India Arcade from #22 to #13.
@@ -135,6 +136,10 @@ export function saved(book) {
         const seen = value.seen.filter(n => Number.isInteger(n) && n >= 1 && n <= oldCount);
         return saveReading(book, position, new Set(seen.map(shift)));
       }
+      const maxPos = book.pages ? book.pages.length - 1 : count + 1;
+      if (Number.isInteger(value.position) && value.position > maxPos) {
+        return saveReading(book, maxPos, new Set(value.seen));
+      }
       return value;
     }
   } catch {}
@@ -142,7 +147,7 @@ export function saved(book) {
 }
 
 export function contents(book, modal = false) {
-  return `<div class="tiles">${book.pages.slice(1, -1).map(({ title, thumb }, i) => {
+  return `<div class="tiles">${book.pages.slice(1, book.count + 1).map(({ title, thumb }, i) => {
     const n = i + 1;
     const item = modal ? "button" : "a";
     const target = modal ? `data-to="${n}"` : `id="spread-${n}" href="${book.path}view/#${n}"`;

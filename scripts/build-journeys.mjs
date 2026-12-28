@@ -80,10 +80,13 @@ function loadStandardAlbum(albumsDir, folder) {
   const id = raw.id || slug;
   if (!SLUG_RE.test(slug)) throw new Error(`Invalid album slug "${slug}" in ${manifestPath}`);
   if (!SLUG_RE.test(id)) throw new Error(`Invalid album id "${id}" in ${manifestPath}`);
-  for (const field of ["title", "zh", "subtitle", "accent", "frontCover", "backCover"]) {
+  for (const field of ["title", "zh", "subtitle", "accent", "frontCover"]) {
     if (typeof raw[field] !== "string" || !raw[field].trim()) {
       throw new Error(`Missing "${field}" in ${manifestPath}`);
     }
+  }
+  if (raw.backCover !== undefined && (typeof raw.backCover !== "string" || !raw.backCover.trim())) {
+    throw new Error(`Invalid "backCover" in ${manifestPath}`);
   }
   if (raw.intro !== undefined && typeof raw.intro !== "string") {
     throw new Error(`Invalid "intro" in ${manifestPath}`);
@@ -149,7 +152,7 @@ function loadStandardAlbum(albumsDir, folder) {
     feature,
     intro: typeof raw.intro === "string" ? raw.intro.trim() : "",
     reader: `/journeys/${slug}/view/`,
-    pageCount: spreads.length * 2 + 2,
+    pageCount: spreads.length * 2 + 1 + (raw.backCover ? 1 : 0),
   };
   if (typeof raw.introPhoto === "string" && raw.introPhoto.trim()) {
     book.introPhoto = raw.introPhoto.trim();
@@ -168,7 +171,7 @@ function loadStandardAlbum(albumsDir, folder) {
       edition: {
         title: raw.subtitle,
         frontCover: raw.frontCover,
-        backCover: raw.backCover,
+        backCover: raw.backCover || null,
         spreads,
         heroPhotos,
       },
@@ -271,10 +274,12 @@ async function pagesFor(book, source, site) {
       );
       pages.push({ id, title, src });
     }
-    const backSrc = await publishStandardAsset(
-      site, source.root, edition.backCover, `${book.slug}-back`, [768, 1024], `${book.slug} backCover`,
-    );
-    pages.push({ title: "封底", src: backSrc });
+    if (edition.backCover) {
+      const backSrc = await publishStandardAsset(
+        site, source.root, edition.backCover, `${book.slug}-back`, [768, 1024], `${book.slug} backCover`,
+      );
+      pages.push({ title: "封底", src: backSrc });
+    }
   } else {
     const coverPath = cover => edition.chapters ? cover : "assets/pages/" + cover.file;
     pages.push({ title: "封面", src: publishWebp(site, source, coverPath(edition.frontCover)) });
@@ -394,7 +399,9 @@ export async function buildJourneys(root, site) {
     if (feature < 1) throw new Error("Missing feature spread for " + book.slug);
     const path = "/journeys/" + book.slug + "/";
     const cover = book.cover || pages[0].src.split("?")[0].replace(/^\//, "");
-    const pageCount = pages.length * 2 - 2;
+    const count = pages.filter(page => Boolean(page.id)).length;
+    const hasBackCover = pages.length > count + 1;
+    const pageCount = count * 2 + 1 + (hasBackCover ? 1 : 0);
     const albumHeroSlides = source.kind === "standard" && source.edition.heroPhotos?.length
       ? await Promise.all(source.edition.heroPhotos.map(({ id, file }) =>
         publishHeroAsset(site, source.root, file, id, book.slug, `${book.slug} heroPhoto ${id}`)))
@@ -415,7 +422,7 @@ export async function buildJourneys(root, site) {
       heroSlides: albumHeroSlides,
       path,
       subtitle: source.edition.title,
-      count: pages.length - 2,
+      count,
     });
     routes.push(path, path + "view");
     // Old bookmarks lead straight to the shared viewer.

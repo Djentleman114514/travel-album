@@ -75,9 +75,6 @@
 .loaded .placeholder { transition: opacity .1s .28s; }
 .loaded .full { opacity: 1; }
 .frame button { z-index: 1; padding: 12px 22px; background: #111b; }
-.handoff { background: center / cover; text-align: center; }
-.handoff strong { font: 400 min(14cqw,22cqh) var(--serif); text-transform: uppercase; display: flex; align-items: center; gap: 2vw; margin-block: 12px; }
-.handoff .arrow { width: 8vw; height: auto; }
 .hud {
   position: absolute; inset: auto 0 0; padding: 9dvh 4% 2.5dvh; pointer-events: none;
   background: linear-gradient(transparent, #000a); transition: opacity .35s;
@@ -96,7 +93,7 @@
 .preview img { width: 100%; }
 @media (hover:hover) { .progress:hover .preview:has(img[src]) { display: block; } }
 .progress:has(input:active) .preview:has(img[src]) { display: block; }
-.idle .hud:not(:has(:focus-visible)), .idle .mobile-bar, .ending .hud, #app:has(.zoomed) :is(.hud,.mobile-bar) { opacity: 0; visibility: hidden; }
+.idle .hud:not(:has(:focus-visible)), .idle .mobile-bar, #app:has(.zoomed) :is(.hud,.mobile-bar) { opacity: 0; visibility: hidden; }
 .sheet { position: fixed; inset: 0; margin: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; background: #0b0b0af5; color: inherit; padding: 0 var(--gutter) 8vh; border: none; }
 .sheet-head { position: sticky; top: 0; background: var(--bg); z-index: 1; justify-content: space-between; padding: 22px 0; margin-bottom: 22px; }
 .sheet-head h2 { font: 400 36px var(--serif); text-transform: uppercase; }

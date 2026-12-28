@@ -243,7 +243,7 @@ if (heroOnly) {
 } else {
   if (!copyOnly) {
     await render({ id: "front", file: album.frontCover }, 768);
-    await render({ id: "back", file: album.backCover }, 768);
+    if (album.backCover) await render({ id: "back", file: album.backCover }, 768);
     for (const hero of album.heroPhotos ?? []) await renderHero(hero);
   }
   for (const spread of album.spreads) {

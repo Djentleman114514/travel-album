@@ -9,16 +9,15 @@ const normalizePath = pathname => {
   return stripped.endsWith("/") ? stripped : stripped + "/";
 };
 
-export function viewer(book, next, { signal, navigate = url => location.assign(url) } = {}) {
+export function viewer(book, { signal, navigate = url => location.assign(url) } = {}) {
   const count = book.count;
   const manualHud = book.slug === "scu";
-  const back = count + 1;
+  const last = book.pages.length - 1;
+  const hasBackCover = last > count;
   const viewerPath = book.path + "view/";
   const record = saved(book);
   const seen = new Set(record.seen);
-  const nextPath = next?.path || "/#journeys";
-  const destination = next?.title || "Journeys";
-  const numbers = book.pages.slice(1, -1).map((item, i) =>
+  const numbers = book.pages.slice(1, count + 1).map((item, i) =>
     `<button data-to="${i + 1}" title="${item.title}">${pad(i + 1)}</button>`).join("");
   const albumLink = `<a class="return label" href="${book.path}" aria-label="返回相册首页">${arrow("left")}<span>Back</span></a>`;
   const gallery = `<button class="grid-open" aria-label="全部跨页 (G)">${gridIcon}</button>`;
@@ -37,8 +36,8 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
       </div>
       <div class="current" aria-live="polite"></div>
       <div class="numbers">${numbers}</div>
-      <div class="covers"><button data-to="0">封面</button><button data-to="${back}">封底</button></div>
-      <a href="${nextPath}" class="following label">${destination} ${arrow()}</a>
+      <div class="covers"><button data-to="0">封面</button>${hasBackCover ? `<button data-to="${last}">封底</button>` : ""}</div>
+      <a href="/#journeys" class="following label">Journeys ${arrow()}</a>
     </aside>
     <section class="stage" aria-label="翻阅画册">
       <div class="canvas"></div>
@@ -69,12 +68,12 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
   let idle;
   let scrubTimer;
   let preloadToken = 0;
-  const max = next ? back + 1 : back;
+  const max = last;
   const listenOpts = signal ? { signal } : undefined;
-  const readHash = () => /^#\d+$/.test(location.hash) ? Math.min(back, Number(location.hash.slice(1))) : 0;
+  const readHash = () => /^#\d+$/.test(location.hash) ? Math.min(last, Number(location.hash.slice(1))) : 0;
   const inDrawer = () => app.classList.contains("drawer");
   const inFocus = () => app.classList.contains("immersive");
-  const contentsUrl = () => book.path + (page > 0 && page < back ? "#spread-" + page : "#contents");
+  const contentsUrl = () => book.path + (page > 0 && page <= count ? "#spread-" + page : "#contents");
 
   signal?.addEventListener("abort", () => {
     preloadToken++;
@@ -167,14 +166,6 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
   function artwork(item) {
     const frame = document.createElement("div");
     frame.className = "frame";
-    if (!item) {
-      const handoffImg = mediaSrc(next.pages[next.feature]);
-      frame.classList.add("handoff");
-      frame.style.backgroundImage = `linear-gradient(#08080888,#08080888),url("${handoffImg}")`;
-      frame.innerHTML = `<a href="${next.path}view/"><small>Next journey</small>
-        <strong>${destination} ${arrow()}</strong>继续翻页进入</a>`;
-      return { frame, ready: Promise.resolve() };
-    }
     if (!item.id) frame.classList.add("single");
     const targetUrl = mediaSrc(item);
     frame.dataset.activeSrc = targetUrl;
@@ -257,10 +248,6 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
         priority: idx === n + dir ? "" : "low",
       });
     }
-    if (n >= count - 1 && next) {
-      tasks.push({ url: mediaSrc(next.pages[0]), priority: "low" });
-      if (!isMobileMedia()) tasks.push({ url: mediaSrc(next.pages[next.feature]), priority: "low" });
-    }
 
     let cursor = 0;
     const worker = async () => {
@@ -290,8 +277,7 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
     closeOverlays();
     touch.reset();
     app.classList.remove("controls");
-    app.classList.toggle("ending", !item);
-    updateGlow(item?.thumb || next?.pages[next.feature]?.thumb);
+    updateGlow(item?.thumb);
     canvas.replaceChildren(frame);
     if (old) {
       old.getAnimations().forEach(animation => animation.cancel());
@@ -307,11 +293,7 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
         : [{ transform: `translate3d(${dir * 100}%,0,0)` }, { transform: "translate3d(0,0,0)" }],
       options);
     }
-    if (!item) {
-      const currentEl = $(".current");
-      if (currentEl) currentEl.innerHTML = "<em>下一段旅程</em>";
-      $(".covers [aria-current=page]")?.removeAttribute("aria-current");
-    } else if (isActiveView()) {
+    if (isActiveView()) {
       if (n > 0 && n <= count) seen.add(n);
       if (n > 0) saveReading(book, n, seen);
       if (normalizePath(location.pathname) === viewerPath) {
@@ -325,7 +307,7 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
   function step(direction, quick) {
     if (!isActiveView()) return;
     if (direction > 0 && page === max) {
-      navigate(next ? next.path + "view/" : "/#journeys");
+      navigate("/#journeys");
     } else {
       draw(page + direction, quick, direction);
     }
@@ -379,7 +361,7 @@ export function viewer(book, next, { signal, navigate = url => location.assign(u
     if (key === "arrowright" || key === "arrowleft") {
       event.preventDefault();
       const forward = key === "arrowright";
-      if (!event.repeat || ((!forward || page < back) && performance.now() - lastTurn > 260)) {
+      if (!event.repeat || ((!forward || page < max) && performance.now() - lastTurn > 260)) {
         step(forward ? 1 : -1, event.repeat);
       }
     }

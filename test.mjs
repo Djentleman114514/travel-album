@@ -91,15 +91,17 @@ test("Japan keeps the photo layouts and published spreads in reading order", asy
 const deployed = new URL("site/", import.meta.url);
 const built = path => new URL(path.replace(/^\//, ""), deployed);
 
-test("each journey opens its configured feature and accounts for both covers", async () => {
+test("each journey opens its configured feature and accounts for its covers", async () => {
   const { albums } = await import("./site/quiet/catalog.js");
   const discovered = discoverAlbums(fileURLToPath(new URL(".", import.meta.url)));
   assert.deepEqual(albums.map(item => item.slug), discovered.map(({ book }) => book.slug));
-  for (const { book } of discovered) {
+  for (const { book, source } of discovered) {
     const album = albums.find(item => item.slug === book.slug);
+    const hasBackCover = Boolean(source.edition.backCover);
     assert.equal(album.pages[album.feature].id, book.feature);
-    assert.equal(album.count * 2 + 2, album.pageCount);
+    assert.equal(album.count * 2 + 1 + (hasBackCover ? 1 : 0), album.pageCount);
     assert.equal(album.pageCount, book.pageCount);
+    assert.equal(album.pages.length, album.count + 1 + (hasBackCover ? 1 : 0));
   }
 });
 
@@ -225,9 +227,14 @@ test("journeys retain the approved order, Q90 WebP spreads, responsive variants 
       : kind === "legacy-singapore"
         ? singapore.spreads
         : entry.source.edition.spreads;
-    assert.deepEqual(book.pages.slice(1, -1).map(p => p.id), Array.from(sequence, p => p.id));
-    assert.deepEqual(book.pages.slice(1, -1).map(p => p.title), Array.from(sequence, p => p.title));
-    assert.equal(book.pages.length, book.count + 2);
+    const hasBackCover = Boolean(entry.source.edition.backCover);
+    assert.deepEqual(book.pages.slice(1, book.count + 1).map(p => p.id), Array.from(sequence, p => p.id));
+    assert.deepEqual(book.pages.slice(1, book.count + 1).map(p => p.title), Array.from(sequence, p => p.title));
+    assert.equal(book.pages.length, book.count + 1 + (hasBackCover ? 1 : 0));
+    if (book.slug === "scu") {
+      assert.equal(hasBackCover, false, "SCU should omit the back cover");
+      assert.equal(book.pages.at(-1).id, "closing");
+    }
     assert.equal(clean(book.pages[0].src), "/" + book.cover);
     if (kind === "legacy-japan" || kind === "legacy-singapore") {
       assert.ok(clean(book.pages.at(-1).src).endsWith(kind === "legacy-singapore" ? singapore.backCover.file : editions[0].backCover));
@@ -1439,12 +1446,14 @@ test("SCU preserves previous five-chapter samples' reading positions and leaves 
         if (position > 0 && position <= count) {
           assert.equal(book.pages[record.position].id, ids[position - 1]);
         } else {
-          assert.equal(record.position, position === 0 ? 0 : book.count + 1);
+          assert.equal(record.position, position === 0 ? 0 : book.pages.length - 1);
         }
         assert.deepEqual(Array.from(record.seen, n => book.pages[n].id), ids);
         assert.equal(saved(book).position, record.position);
       }
     }
+    win.localStorage.setItem("scu-reading", JSON.stringify({ count: 34, position: 35, seen: [1, 34] }));
+    assert.equal(saved(book).position, 34, "saved back-cover position clamps to the final spread once back cover is removed");
   } finally {
     cleanup();
   }
@@ -1627,20 +1636,33 @@ test("standard albums/<slug>/album.json builds, versions, routes and renders wit
   }
 });
 
-test("turning past the last page of the final album returns to the journeys selector", async () => {
-  const { win, doc, MiniEvent, wait, errors, cleanup } = await bootQuietApp({
-    initialUrl: "http://127.0.0.1:4180/journeys/singapore/view/#24",
-  });
-  try {
-    assert.equal(doc.querySelector(".panel .following")?.getAttribute("href"), "/#journeys");
-    win.dispatchEvent(new MiniEvent("keydown", { key: "ArrowRight" }));
-    await wait(220);
-    assert.equal(win.location.pathname + win.location.hash, "/#journeys");
-    assert.ok(doc.querySelector("#journeys"), "should render the album selection stage");
-    assert.equal(win.scrollY, 900, "should land on the journeys stage rather than the hero top");
-    assert.deepEqual(errors, []);
-  } finally {
-    cleanup();
+test("turning past the last page of every album returns straight to the journeys selector without handoff", async () => {
+  for (const [slug, lastPage, hasBackCover, expectedStatus] of [
+    ["scu", 34, false, "34 / 34"],
+    ["japan", 54, true, "封底"],
+    ["singapore", 24, true, "封底"],
+  ]) {
+    const { win, doc, MiniEvent, wait, errors, cleanup } = await bootQuietApp({
+      initialUrl: `http://127.0.0.1:4180/journeys/${slug}/view/#${lastPage + (slug === "scu" ? 1 : 0)}`,
+    });
+    try {
+      assert.equal(win.location.hash, `#${lastPage}`, `${slug} should clamp at its final page`);
+      assert.equal(doc.querySelector(".status span")?.textContent, expectedStatus);
+      assert.equal(doc.querySelectorAll(".covers button").length, hasBackCover ? 2 : 1);
+      assert.equal(doc.querySelector(".panel .following")?.getAttribute("href"), "/#journeys");
+      if (slug === "scu") {
+        assert.equal(doc.querySelectorAll(".numbers button").length, 34);
+      }
+      win.dispatchEvent(new MiniEvent("keydown", { key: "ArrowRight" }));
+      await wait(220);
+      assert.equal(doc.querySelector(".handoff"), null, `${slug} must not show a cross-album handoff`);
+      assert.equal(win.location.pathname + win.location.hash, "/#journeys");
+      assert.ok(doc.querySelector("#journeys"), `${slug} should return to the album selection stage`);
+      assert.equal(win.scrollY, 900, `${slug} should land on the journeys stage rather than the hero top`);
+      assert.deepEqual(errors, []);
+    } finally {
+      cleanup();
+    }
   }
 });
 
@@ -1688,8 +1710,11 @@ test("album intros use SCU life for SCU and omit year and spread count across al
       assert.equal(desc.querySelector(".subtitle em").textContent, expectedSub);
       assert.equal(Boolean(desc.querySelector("p")), expectIntro);
       assert.doesNotMatch(desc.textContent, /2026|Spreads|摄影样册|成都/i);
-      if (slug === "singapore") {
-        assert.equal(doc.querySelector(".next-journey")?.getAttribute("href"), "/#journeys");
+      assert.equal(doc.querySelector(".next-journey")?.getAttribute("href"), "/#journeys");
+      assert.doesNotMatch(doc.querySelector(".next-journey")?.textContent || "", /Next journey/i);
+      if (slug === "scu") {
+        assert.equal(doc.querySelectorAll("#contents .tile").length, 34);
+        assert.ok(doc.querySelector("#spread-34"));
       }
       assert.deepEqual(errors, []);
     } finally {

@@ -16,7 +16,7 @@ npm run dev
 
 ## 《川大路二段》文案版
 
-[本地阅读器](http://127.0.0.1:4180/journeys/scu/view/) 保留原 34 跨页序。第 2 跨保留简述和落款，右图无图注。第 26 跨《落叶》改为单图，保留第 24 跨的天桥。第 22–25、29 跨已撤下图注，照片与章名不变。全册共用 45 张照片、17 条照片文案，封底留白。第 4、8、10 跨用两列错开的竖排文字，从右向左读。
+[本地阅读器](http://127.0.0.1:4180/journeys/scu/view/) 保留原 34 跨页序，以第 34 跨《致谢》收尾（已移除原封底，全册含封面共 35 页、44 张照片、17 条照片文案）。第 2 跨保留简述和落款，右图无图注。第 26 跨《落叶》改为单图，保留第 24 跨的天桥。第 22–25、29 跨已撤下图注，照片与章名不变。第 4、8、10 跨用两列错开的竖排文字，从右向左读。
 
 《川大路二段》翻页时默认隐藏进度条。点击画面中央可以显示或隐藏进度条，手机上轻点画面即可。底栏保留页码，跨页标题可在目录和侧栏查看。其他两本画册沿用原有操作。
 
@@ -24,11 +24,11 @@ npm run dev
 
 ## 观看
 
-- `/journeys/scu/`、`/journeys/japan/` 和 `/journeys/singapore/` 分别展示 34、53 和 23 张跨页。封面、封底不参与正文编号。
+- `/journeys/scu/`、`/journeys/japan/` 和 `/journeys/singapore/` 分别展示 34、53 和 23 张跨页。封面及可选封底不参与正文编号（川大册无封底，以第 34 跨《致谢》收尾）。
 - 点击「开始观看」从封面开始，点击目录图片可直达对应跨页。阅读位置和看过的编号保存在当前浏览器。可分享形如 `/journeys/japan/view/#12` 的地址。
 - 左右方向键、鼠标点按画面两侧或滚轮可以翻页。按 `G` 查看所有缩略图，按 `I` 或点击左侧 `☰` 打开/收起侧栏目录（全桌面视口默认收起，可点 `×` 关闭），按 `F` 或双击切换沉浸模式，按 `Esc` 逐层返回。
 - 手机上左右滑动翻页，轻点显示操作栏，下滑返回目录。双击或双指缩放后可拖动画面。
-- 跨册顺序为川大、日本、新加坡。新加坡封底后再翻回旅程选择区（`/#journeys`）。各册入口首屏不显示年份与 `Spreads` 行。站点文字禁用拖选，链接和翻页操作保持可用。
+- 各册独立观看，不再连续进入下一本相册；任一相册翻完最后一页后直接回到旅程选择区（`/#journeys`）。各册入口首屏不显示年份与 `Spreads` 行。站点文字禁用拖选，链接和翻页操作保持可用。
 
 ## 素材和构建
 
@@ -74,7 +74,7 @@ npm test
 }
 ```
 
-其中 `id`、`slug`（默认取目录名）、`order`、`year`（默认 `2026`）、`intro`、`feature`（默认首跨）、`featurePosition`、`surface`、`introPhoto`、`heroPhotos` 均为可选字段。`heroPhotos` 仅接受横屏原片（推荐 `1920px` 宽 WebP），用于在进入该相册后的首屏背景随机轮换；未配置时回退为 `feature` 代表跨页。如需将该相册原片同时加入首页顶部轮播，把 `1920px` 宽横幅 WebP 放入 `homepage/hero/` 并在 `homepage/books.js` 的 `heroPhotos` 登记即可。
+其中 `id`、`slug`（默认取目录名）、`order`、`year`（默认 `2026`）、`intro`、`backCover`、`feature`（默认首跨）、`featurePosition`、`surface`、`introPhoto`、`heroPhotos` 均为可选字段。`heroPhotos` 仅接受横屏原片（推荐 `1920px` 宽 WebP），用于在进入该相册后的首屏背景随机轮换；未配置时回退为 `feature` 代表跨页。如需将该相册原片同时加入首页顶部轮播，把 `1920px` 宽横幅 WebP 放入 `homepage/hero/` 并在 `homepage/books.js` 的 `heroPhotos` 登记即可。
 3. 运行 `npm run build && npm test` 验证，并同步更新 `AGENTS.md`、`README.md` 及对应画册说明文档后再提交推送。
 
 书架上游许可证见 `LICENSE-library`，历史许可记录见 `japan/THIRD_PARTY_NOTICES.md`。Instrument Serif、Inter Tight 和 Noto Serif SC 由 Fontsource 提供，字体及许可证随站点一起构建。

@@ -193,7 +193,7 @@ function parseRoute(urlLike) {
   const book = albums.find(item => path === item.path || path === item.path + "view/");
   if (book) {
     const isViewer = path === book.path + "view/";
-    return { kind: isViewer ? "viewer" : "album", book, next: albums[book.number], path, hash: url.hash, url };
+    return { kind: isViewer ? "viewer" : "album", book, path, hash: url.hash, url };
   }
   if (path === "/about/") return { kind: "about", path, hash: url.hash, url };
   if (path === "/" || path === "/journeys/") return { kind: "home", path, hash: url.hash, url };
@@ -570,15 +570,14 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
 }
 
 function albumPage(route, { signal, restoredState, initialSlide } = {}) {
-  const { book, next } = route;
+  const { book } = route;
   document.title = book.title + " · " + book.subtitle;
   setAlbumTheme(book);
   currentStageSlug = book.slug;
   const { position } = saved(book);
   const resume = position > 0 && position <= book.count
     ? `<a class="resume" href="${book.path}view/#${position}">从第 ${position} 页继续</a>` : "";
-  const fallbackNext = next || albums[0];
-  const nextFeature = fallbackNext?.featurePage ? mediaSrc(fallbackNext.featurePage) : "";
+  const backBackdrop = book.featurePage ? mediaSrc(book.featurePage) : "";
   app.innerHTML = `<section class="album-hero" data-slug="${book.slug}">
     <div class="slides"></div>
     <a class="back" href="/#${book.slug}">${arrow("left")} 旅程</a>
@@ -589,9 +588,9 @@ function albumPage(route, { signal, restoredState, initialSlide } = {}) {
   <section id="contents"><div class="heading"><h1>Contents</h1><small>01 — ${pad(book.count)}</small></div>
     ${contents(book)}
   </section>
-  <a class="next-journey" href="${next?.path || journeysHref}" style="background-image:url('${nextFeature}')">
-    <small>${next ? "Next journey" : "All journeys"}</small>
-    <span>${next?.title || "Journeys"}</span> ${next?.zh || "旅程"} ${arrow()}
+  <a class="next-journey" href="${journeysHref}" style="background-image:url('${backBackdrop}')">
+    <small>All journeys</small>
+    <span>Journeys</span> 旅程 ${arrow()}
   </a>${footer}`;
 
   function mark(tile) {
@@ -697,7 +696,7 @@ function mountRoute(route, options = {}) {
   if (route.kind === "viewer") {
     setAlbumTheme(route.book);
     currentStageSlug = route.book.slug;
-    viewer(route.book, route.next, { signal, navigate });
+    viewer(route.book, { signal, navigate });
   } else if (route.kind === "album") {
     albumPage(route, { signal, restoredState: options.restoredState, initialSlide: options.initialSlide });
   } else if (route.kind === "about") {
