@@ -29,13 +29,23 @@
       "file": "spreads/glass.webp"
     },
     {
+      "id": "books",
+      "title": "书脊",
+      "file": "spreads/books.webp"
+    },
+    {
       "id": "windows",
-      "title": "书脊与窗格",
+      "title": "窗格",
       "file": "spreads/windows.webp"
     },
     {
+      "id": "balcony",
+      "title": "走廊光影",
+      "file": "spreads/balcony.webp"
+    },
+    {
       "id": "stairs",
-      "title": "楼梯与光影",
+      "title": "楼梯",
       "file": "spreads/stairs.webp"
     },
     {
@@ -44,18 +54,38 @@
       "file": "spreads/glance.webp"
     },
     {
+      "id": "tilt",
+      "title": "歪头",
+      "file": "spreads/tilt.webp"
+    },
+    {
+      "id": "gaze",
+      "title": "对视",
+      "file": "spreads/gaze.webp"
+    },
+    {
       "id": "jacaranda",
       "title": "蓝花楹",
       "file": "spreads/jacaranda.webp"
     },
     {
+      "id": "speaker",
+      "title": "广播喇叭",
+      "file": "spreads/speaker.webp"
+    },
+    {
       "id": "clock",
-      "title": "灯架与钟楼",
+      "title": "钟楼",
       "file": "spreads/clock.webp"
     },
     {
+      "id": "cloud",
+      "title": "积云",
+      "file": "spreads/cloud.webp"
+    },
+    {
       "id": "reflection",
-      "title": "积云与倒影",
+      "title": "桥下倒影",
       "file": "spreads/reflection.webp"
     },
     {
@@ -64,9 +94,24 @@
       "file": "spreads/passage.webp"
     },
     {
+      "id": "railing",
+      "title": "栏杆",
+      "file": "spreads/railing.webp"
+    },
+    {
+      "id": "branches",
+      "title": "窗前的枝叶",
+      "file": "spreads/branches.webp"
+    },
+    {
       "id": "leaves",
       "title": "银杏",
       "file": "spreads/leaves.webp"
+    },
+    {
+      "id": "sunlight",
+      "title": "窗上的落日",
+      "file": "spreads/sunlight.webp"
     },
     {
       "id": "rooftops",
