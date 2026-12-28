@@ -24,44 +24,54 @@
       "file": "spreads/introduction.webp"
     },
     {
+      "id": "balcony",
+      "title": "隙 · In Between",
+      "file": "spreads/balcony.webp"
+    },
+    {
+      "id": "books",
+      "title": "书脊与窗格",
+      "file": "spreads/books.webp"
+    },
+    {
+      "id": "stairs",
+      "title": "楼梯与连廊",
+      "file": "spreads/stairs.webp"
+    },
+    {
       "id": "glass",
       "title": "玻璃幕墙",
       "file": "spreads/glass.webp"
     },
     {
-      "id": "books",
-      "title": "书脊",
-      "file": "spreads/books.webp"
-    },
-    {
-      "id": "windows",
-      "title": "窗格",
-      "file": "spreads/windows.webp"
-    },
-    {
-      "id": "balcony",
-      "title": "走廊光影",
-      "file": "spreads/balcony.webp"
-    },
-    {
-      "id": "stairs",
-      "title": "楼梯",
-      "file": "spreads/stairs.webp"
+      "id": "cosmos",
+      "title": "生 · Life",
+      "file": "spreads/cosmos.webp"
     },
     {
       "id": "glance",
-      "title": "墙边的猫",
+      "title": "车轮与墙角",
       "file": "spreads/glance.webp"
     },
     {
       "id": "tilt",
-      "title": "歪头",
+      "title": "歪头与对视",
       "file": "spreads/tilt.webp"
     },
     {
-      "id": "gaze",
-      "title": "对视",
-      "file": "spreads/gaze.webp"
+      "id": "blossom",
+      "title": "花枝",
+      "file": "spreads/blossom.webp"
+    },
+    {
+      "id": "speaker",
+      "title": "晴 · Blue Skies",
+      "file": "spreads/speaker.webp"
+    },
+    {
+      "id": "clock",
+      "title": "教学楼与钟楼",
+      "file": "spreads/clock.webp"
     },
     {
       "id": "jacaranda",
@@ -69,54 +79,44 @@
       "file": "spreads/jacaranda.webp"
     },
     {
-      "id": "speaker",
-      "title": "广播喇叭",
-      "file": "spreads/speaker.webp"
-    },
-    {
-      "id": "clock",
-      "title": "钟楼",
-      "file": "spreads/clock.webp"
-    },
-    {
       "id": "cloud",
       "title": "积云",
       "file": "spreads/cloud.webp"
     },
     {
-      "id": "reflection",
-      "title": "桥下倒影",
-      "file": "spreads/reflection.webp"
-    },
-    {
-      "id": "passage",
-      "title": "连廊",
-      "file": "spreads/passage.webp"
+      "id": "ginkgo",
+      "title": "染 · Autumn Gold",
+      "file": "spreads/ginkgo.webp"
     },
     {
       "id": "railing",
-      "title": "栏杆",
+      "title": "栏杆与枝叶",
       "file": "spreads/railing.webp"
     },
     {
-      "id": "branches",
-      "title": "窗前的枝叶",
-      "file": "spreads/branches.webp"
+      "id": "bridge",
+      "title": "天桥与树影",
+      "file": "spreads/bridge.webp"
     },
     {
       "id": "leaves",
-      "title": "银杏",
+      "title": "伞上的银杏",
       "file": "spreads/leaves.webp"
     },
     {
+      "id": "rooftops",
+      "title": "暮 · Dusk",
+      "file": "spreads/rooftops.webp"
+    },
+    {
       "id": "sunlight",
-      "title": "窗上的落日",
+      "title": "楼窗与树间的落日",
       "file": "spreads/sunlight.webp"
     },
     {
-      "id": "rooftops",
-      "title": "楼顶与飞鸟",
-      "file": "spreads/rooftops.webp"
+      "id": "reflection",
+      "title": "桥面与桥下",
+      "file": "spreads/reflection.webp"
     },
     {
       "id": "lake",

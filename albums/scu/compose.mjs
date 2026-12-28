@@ -40,65 +40,64 @@ function overlay(markup, w = width) {
   ) };
 }
 
-const photos = {
-  front: "IMG20261127182431.png",
-  introduction: "IMG_20260708_010959.png",
-  glass: "IMG20260331182942.png",
-  books: "IMG20260426110126.png",
-  windows: "1000019572.png",
-  balcony: "IMG20260509173549.png",
-  stairs: "IMG20261227173315.png",
-  glance: "IMG20260117154337.png",
-  tilt: "IMG20260117154405.png",
-  gaze: "IMG20260117154558.png",
-  jacaranda: "blue.png",
-  speaker: "IMG20260429103322.png",
-  clock: "IMG20260520105758.png",
-  cloud: "IMG_20260729_203444.png",
-  reflection: "IMG20260519192646.png",
-  passage: "IMG20261120163720.png",
-  railing: "IMG20261120164519.png",
-  branches: "IMG20261120163930_20261228103908.png",
-  leaves: "IMG20261209162954.png",
-  sunlight: "IMG20260724192309.png",
-  rooftops: "IMG20260718200726.png",
-  lake: "IMG20260608195925.png",
-  lamps: "IMG20260917192530.png",
-  closing: "IMG20260114185100.png",
-  back: "IMG20261219185825.png"
-};
+// Each entry is [source, x, y, box width, box height]. Keep every image uncropped.
+const layouts = JSON.parse(readFileSync(join(root, "layouts.json"), "utf8"));
 
-// Scatter a few samples of the projected light into the margins.
-// No mirrored panels or enlarged copies of the photograph.
-async function spill(input, w, strength) {
-  const colors = await sharp(input).removeAlpha().resize(3, 5, { fit: "fill" }).raw().toBuffer();
-  const stops = [];
-  for (let i = 0; i < 15; i++) {
-    const rgb = colors.subarray(3 * i, 3 * i + 3);
-    stops.push([...rgb].map(v => Math.round(5 + strength * v)));
+async function place([file, x, y, boxWidth, boxHeight]) {
+  const { data, info } = await sharp(join(graded, file)).autoOrient()
+    .resize(boxWidth, boxHeight, { fit: "inside" }).png().toBuffer({ resolveWithObject: true });
+  return {
+    input: data,
+    left: x + Math.floor((boxWidth - info.width) / 2),
+    top: y + Math.floor((boxHeight - info.height) / 2),
+    width: info.width,
+    height: info.height,
+  };
+}
+
+// Use two independent sets of light samples so that the gutter blends both prints.
+async function spill(images, w, strength) {
+  const samples = await Promise.all(images.map(({ input }) =>
+    sharp(input).removeAlpha().resize(3, 5, { fit: "fill" }).raw().toBuffer()));
+  const field = Buffer.alloc(45 * samples.length);
+  for (let row = 0; row < 5; row++) {
+    samples.forEach((buffer, i) =>
+      buffer.copy(field, (row * samples.length + i) * 9, row * 9, row * 9 + 9));
   }
-  const field = Buffer.from(stops.flat());
-  return sharp(field, { raw: { width: 3, height: 5, channels: 3 } })
+  for (let i = 0; i < field.length; i++) field[i] = Math.round(4 + strength * field[i]);
+  return sharp(field, { raw: { width: 3 * samples.length, height: 5, channels: 3 } })
     .resize(w, height, { fit: "fill", kernel: "cubic" }).blur(95).png().toBuffer();
 }
 
-async function render(id, output, w = width) {
+function chapterTitle(title) {
+  const [han, english] = title.split(" · ");
+  return overlay(type(han, 384, 526, 157, 0) +
+    `<text x="384" y="627" text-anchor="middle" font-family="Baskerville, serif"
+      font-style="italic" font-size="46" fill="#e8dfd0">${escapeXml(english)}</text>`);
+}
+
+async function render({ id, file, title }, w = width) {
   const layers = [];
-  const intro = id === "introduction";
-  if (photos[id]) {
-    const { data, info } = await sharp(join(graded, photos[id])).autoOrient()
-      .resize(intro ? w / 2 : w, height, { fit: "inside" }).png().toBuffer({ resolveWithObject: true });
-    const left = intro ? w - info.width : Math.floor((w - info.width) / 2);
-    const top = Math.floor((height - info.height) / 2);
-    if (info.width < w || info.height < height) {
-      layers.push({ input: await spill(data, w, intro ? 0.23 : 0.34), left: 0, top: 0 });
-      layers.push(overlay(`<defs><radialGradient id="falloff" r="65%">
-        <stop offset=".33" stop-color="#020303" stop-opacity=".04"/>
-        <stop offset="1" stop-color="#020303" stop-opacity=".90"/>
-      </radialGradient></defs><rect width="100%" height="100%" fill="url(#falloff)"/>`, w));
+  const chapter = title?.includes(" · ");
+  const images = await Promise.all(layouts[id].map(place));
+  if (images.length) {
+    const strength = chapter ? 0.42 : images.length === 2 ? 0.22 : id === "introduction" ? 0.23 : 0.34;
+    layers.push({ input: await spill(images, w, strength), left: 0, top: 0 });
+    layers.push(overlay(`<defs><radialGradient id="falloff" r="65%">
+      <stop offset=".33" stop-color="#020303" stop-opacity=".04"/>
+      <stop offset="1" stop-color="#020303" stop-opacity=".90"/>
+    </radialGradient></defs><rect width="100%" height="100%" fill="url(#falloff)"/>`, w));
+    let right = -Infinity;
+    for (const image of images) {
+      const { left, top, input } = image;
+      if (left < 0 || top < 0 || left + image.width > w || top + image.height > height || left - right < 40) {
+        throw new Error("Check bounds and gutter for " + id);
+      }
+      layers.push({ input, left, top });
+      right = left + image.width;
     }
-    layers.push({ input: data, left, top });
   }
+  if (chapter) layers.push(chapterTitle(title));
 
   if (id === "front") {
     const ink = "#20180f";
@@ -106,7 +105,7 @@ async function render(id, output, w = width) {
     layers.push(overlay(title + type(String(album.year), 621, 525, 25, 4, ink, "middle", "Baskerville, serif"), w));
   } else if (id === "dedication") {
     layers.push(overlay(paragraph(copy.dedication, 773, 516, 24, 4, 42, 84, 9)));
-  } else if (intro) {
+  } else if (id === "introduction") {
     layers.push(overlay(
       type(album.title, 108, 228, 44, 10, "#f3eddf", "start") +
       paragraph(copy.introduction || "……", 110, 531, 17, 9, 30, 60, 2, "start") +
@@ -118,15 +117,15 @@ async function render(id, output, w = width) {
 
   await sharp({ create: { width: w, height, channels: 3, background: "#090909" } })
     .composite(layers).webp({ quality: 93, effort: 6, smartSubsample: true })
-    .toFile(join(root, output));
+    .toFile(join(root, file));
 }
 
 mkdirSync(join(root, "spreads"), { recursive: true });
 const copyOnly = process.argv.includes("--copy-only");
 if (!copyOnly) {
-  await render("front", album.frontCover, 768);
-  await render("back", album.backCover, 768);
+  await render({ id: "front", file: album.frontCover }, 768);
+  await render({ id: "back", file: album.backCover }, 768);
 }
-for (const { id, file } of album.spreads) {
-  if (!copyOnly || Object.hasOwn(copy, id)) await render(id, file);
+for (const spread of album.spreads) {
+  if (!copyOnly || Object.hasOwn(copy, spread.id)) await render(spread);
 }
