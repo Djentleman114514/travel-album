@@ -206,6 +206,20 @@ test("journeys retain the approved order, Q90 WebP spreads, responsive variants 
   for (const book of albums) {
     const entry = discovered.find(({ book: item }) => item.slug === book.slug);
     const kind = entry.source.kind;
+    assert.ok(Array.isArray(book.heroSlides) && book.heroSlides.length > 0, `${book.slug} should publish landscape heroSlides`);
+    for (const slide of book.heroSlides) {
+      assert.equal(slide.album, book.slug);
+      for (const variant of [slide.src, slide.mobile]) {
+        assert.ok(variant.startsWith("/art/hero-"), `expected hashed /art/hero-* asset, got ${variant}`);
+        assert.ok(clean(variant).endsWith(".webp") && versioned(variant), `expected hashed WebP hero URL, got ${variant}`);
+      }
+      const meta = await sharp(await readFile(built(slide.src))).metadata();
+      assert.ok(meta.width > meta.height, `${book.slug} album hero ${slide.id} should be landscape`);
+      assert.ok(!meta.exif && !meta.xmp && !meta.iptc, `Unexpected photo metadata in album hero ${slide.id}`);
+      const mobileMeta = await sharp(await readFile(built(slide.mobile))).metadata();
+      assert.equal(mobileMeta.height, 640);
+      assert.ok(mobileMeta.width > mobileMeta.height);
+    }
     const sequence = kind === "legacy-japan"
       ? editions[0].chapters
       : kind === "legacy-singapore"
@@ -1177,20 +1191,67 @@ test("regression #3: browser back restores exact scrolled position for both #con
   }
 });
 
-test("opening a book uses its original photo for the transition and album intro only", async () => {
-  for (const [slug, photoId] of [["japan", "japan-shibuya-night"], ["singapore", "singapore-merlion-night"]]) {
-    const { win, doc, errors, cleanup } = await bootQuietApp({
+test("opening a book uses its landscape original photo for the transition and album intro only", async () => {
+  for (const slug of ["japan", "singapore", "scu"]) {
+    const { win, doc, wait, click, errors, cleanup } = await bootQuietApp({
       initialUrl: "http://127.0.0.1:4180/#" + slug,
       reverseAlbums: true,
     });
     try {
-      const { albums, heroSlides } = win.__modules["catalog.js"];
+      const { albums } = win.__modules["catalog.js"];
       const book = albums.find(album => album.slug === slug);
-      const photo = heroSlides.find(slide => slide.id === photoId);
-      assert.equal(doc.querySelector(`#${slug} .interior`).src, photo.src);
-      await win.__modules["main.js"].navigate(book.path);
-      assert.equal(doc.querySelector(".album-hero .feature").src, photo.src);
+      const albumSources = new Set(book.heroSlides.map(slide => slide.src));
+      const interiorSrc = doc.querySelector(`#${slug} .interior`).src;
+      assert.ok(albumSources.has(interiorSrc), `${slug} interior should use one of its landscape originals`);
+      click(doc.querySelector(`#${slug} .open-book`));
+      await wait(460);
+      assert.equal(doc.querySelector(".album-hero .feature").src, interiorSrc);
       assert.equal(doc.querySelector(`#spread-${book.feature} img`).src, book.pages[book.feature].thumb);
+      assert.deepEqual(errors, []);
+    } finally {
+      cleanup();
+    }
+  }
+});
+
+test("each album intro shuffles and auto-rotates its own landscape photos without adjacent repeats", async () => {
+  for (const slug of ["japan", "singapore", "scu"]) {
+    const { win, doc, MiniEvent, wait, errors, cleanup } = await bootQuietApp({
+      initialUrl: `http://127.0.0.1:4180/journeys/${slug}/`,
+      heroIntervalMs: 18,
+      mutateCatalog: albums => {
+        const currentSlug = location.pathname.split("/")[2];
+        const target = albums.find(album => album.slug === currentSlug);
+        target.heroSlides.length = 3;
+        const draws = [0, 0, 0, .99, .99, 0];
+        Math.random = () => draws.shift() ?? 0;
+        window.sessionStorage = { getItem: () => target.heroSlides[1].id, setItem() {} };
+      },
+    });
+    try {
+      const book = win.__modules["catalog.js"].albums.find(album => album.slug === slug);
+      const sources = Array.from(book.heroSlides, slide => slide.src);
+      assert.equal(doc.querySelector(".album-hero .feature")?.fetchPriority, "high");
+      for (let i = 0; i < 60 && doc.querySelectorAll(".album-hero .slides img").length < 6; i++) await wait(10);
+      const shown = doc.querySelectorAll(".album-hero .slides img").map(img => img.src);
+      assert.ok(shown.length >= 6, `${slug} album hero should rotate across full rounds, got ${shown.length}`);
+      assert.notEqual(shown[0], sources[1], `${slug} reload should not repeat the last shown photo`);
+      assert.notEqual(shown[2], shown[3], `${slug} round boundary should not repeat adjacent photo`);
+      for (const start of [0, 3]) {
+        assert.deepEqual(new Set(shown.slice(start, start + 3)), new Set(sources));
+      }
+      assert.notDeepEqual(shown.slice(0, 3), shown.slice(3, 6));
+
+      // Hidden tab pauses album hero rotation until visible again
+      doc.hidden = true;
+      doc.dispatchEvent(new MiniEvent("visibilitychange"));
+      const countWhileHidden = doc.querySelectorAll(".album-hero .slides img").length;
+      await wait(70);
+      assert.equal(doc.querySelectorAll(".album-hero .slides img").length, countWhileHidden);
+      doc.hidden = false;
+      doc.dispatchEvent(new MiniEvent("visibilitychange"));
+      await wait(60);
+      assert.ok(doc.querySelectorAll(".album-hero .slides img").length > countWhileHidden);
       assert.deepEqual(errors, []);
     } finally {
       cleanup();
@@ -1299,23 +1360,29 @@ test("regression #4: homepage hero auto-rotates original photos without captions
   }
 });
 
-test("SCU preserves both five-chapter samples' reading positions and leaves inserted spreads unread", async () => {
+test("SCU preserves previous five-chapter samples' reading positions and leaves inserted spreads unread", async () => {
   const { win, cleanup } = await bootQuietApp();
   try {
     const { saved } = win.__modules["shared.js"];
     const book = win.__modules["catalog.js"].albums.find(b => b.slug === "scu");
-    const previous = [
+    const sample31 = [
+      "dedication", "introduction", "balcony", "books", "pottery", "keepsakes", "stairs",
+      "corridor", "glass", "cosmos", "glance", "tilt", "waterbird", "blossom", "speaker",
+      "clock", "jacaranda", "highrise", "cloud", "ginkgo", "railing", "bridge", "leaves",
+      "fallen", "rooftops", "sunlight", "reflection", "afterglow", "lake", "lamps", "closing",
+    ];
+    const sample25 = [
       "dedication", "introduction", "balcony", "books", "stairs", "glass", "cosmos", "glance",
       "tilt", "waterbird", "blossom", "speaker", "clock", "jacaranda", "cloud", "ginkgo",
       "railing", "bridge", "leaves", "rooftops", "sunlight", "reflection", "lake", "lamps", "closing",
     ];
-    for (const ids of [previous, previous.filter(id => id !== "waterbird")]) {
+    for (const ids of [sample31, sample25, sample25.filter(id => id !== "waterbird")]) {
       const count = ids.length;
       const seen = ids.map((_, i) => i + 1);
       for (let position = 0; position <= count + 1; position++) {
         win.localStorage.setItem("scu-reading", JSON.stringify({ count, position, seen }));
         const record = saved(book);
-        assert.equal(record.count, 31);
+        assert.equal(record.count, 34);
         if (position > 0 && position <= count) {
           assert.equal(book.pages[record.position].id, ids[position - 1]);
         } else {

@@ -20,11 +20,130 @@ function shuffleSlides(slides, previousId) {
   return order;
 }
 
+function readStorage(key) {
+  try { return sessionStorage.getItem(key); } catch { return null; }
+}
+
+function writeStorage(key, value) {
+  try { sessionStorage.setItem(key, value); } catch {}
+}
+
+function pickNextSlide(slides, storageKey) {
+  if (!slides.length) return null;
+  const previousId = storageKey ? readStorage(storageKey) : null;
+  return shuffleSlides(slides, previousId)[0];
+}
+
+function startHeroSlideshow({
+  container,
+  target,
+  slides,
+  storageKey,
+  signal,
+  initialVisible = true,
+  initialSlide = null,
+  decorateImage = null,
+  onShow = null,
+}) {
+  if (!slides.length || !container) return;
+  const previousId = storageKey ? readStorage(storageKey) : null;
+  let upcoming = shuffleSlides(slides, previousId);
+  if (initialSlide) {
+    const matched = slides.find(slide => slide.id === initialSlide.id) || initialSlide;
+    upcoming = slides.length > 1
+      ? [matched, ...shuffleSlides(slides.filter(slide => slide.id !== matched.id), matched.id)]
+      : [matched];
+  }
+
+  let visible = initialVisible;
+  let timer;
+  let warmTimer;
+  const retireTimers = new Set();
+  signal.addEventListener("abort", () => {
+    clearTimeout(timer);
+    clearTimeout(warmTimer);
+    for (const id of retireTimers) clearTimeout(id);
+    retireTimers.clear();
+  });
+
+  function schedule() {
+    clearTimeout(timer);
+    if (signal.aborted || !container.isConnected || slides.length < 2) return;
+    if (!reduced.matches && !document.hidden && visible && scrollY < innerHeight) {
+      timer = setTimeout(show, HERO_INTERVAL_MS);
+    }
+  }
+
+  let pending;
+  async function show() {
+    if (signal.aborted || !slides.length || !container.isConnected) return;
+    const slide = upcoming.shift();
+    if (!upcoming.length) upcoming = shuffleSlides(slides, slide.id);
+    const src = mediaSrc(slide);
+    const firstSlide = !container.querySelector("img");
+    const img = new Image();
+    img.alt = "";
+    img.decoding = "async";
+    if (firstSlide) img.fetchPriority = "high";
+    if (decorateImage) decorateImage(img, slide, firstSlide);
+    pending = img;
+    img.src = src;
+    if (!firstSlide) {
+      const entry = await predecode(src);
+      if (pending !== img || signal.aborted || !container.isConnected) return;
+      if (!entry) {
+        schedule();
+        return;
+      }
+    } else {
+      predecode(src, "high");
+    }
+    const previous = [...container.querySelectorAll("img")];
+    container.append(img);
+    if (storageKey && slide.id) writeStorage(storageKey, slide.id);
+    if (onShow) onShow(slide, img);
+    if (previous.length) {
+      const retireId = setTimeout(() => {
+        retireTimers.delete(retireId);
+        previous.forEach(el => el.remove());
+      }, 1700);
+      retireTimers.add(retireId);
+    }
+    schedule();
+    clearTimeout(warmTimer);
+    if (slides.length > 1) {
+      warmTimer = setTimeout(() => {
+        if (!signal.aborted) predecode(mediaSrc(upcoming[0]), "low");
+      }, 1200);
+    }
+  }
+
+  document.addEventListener("visibilitychange", schedule, { signal });
+  reduced.addEventListener("change", schedule, { signal });
+
+  const observer = new IntersectionObserver(entries => {
+    visible = entries.some(entry => entry.isIntersecting);
+    schedule();
+  });
+  if (target) observer.observe(target);
+  signal.addEventListener("abort", () => observer.disconnect());
+
+  show();
+}
+
+const albumHeroKey = slug => `last-hero-photo-${slug}`;
+
 albums.forEach((book, i) => {
   book.number = i + 1;
   book.featurePage = book.pages[book.feature];
-  book.introImage = heroSlides.find(slide => slide.album === book.slug && slide.id === book.introPhoto)
+  const matched = Array.isArray(book.heroSlides) && book.heroSlides.length
+    ? book.heroSlides
+    : heroSlides.filter(slide => slide.album === book.slug);
+  book.introSlides = matched.length ? matched : [book.featurePage];
+  book.introImage = book.introSlides.find(slide => slide.id === book.introPhoto)
+    ?? book.introSlides[0]
     ?? book.featurePage;
+  book.activeIntroSlide = book.introImage;
 });
 
 // Stable slug + spread-ID reference so reordering albums never breaks the about backdrop.
@@ -206,9 +325,15 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
   const stageDots = [...journeysEl.querySelectorAll(".stage-dots i")];
   const stageDetail = $(".stage-detail");
 
+  for (const album of albums) {
+    if (closingSlug !== album.slug) {
+      album.activeIntroSlide = pickNextSlide(album.introSlides, albumHeroKey(album.slug)) || album.introImage;
+    }
+  }
+
   function warmAlbum(album) {
     if (!album) return;
-    predecode(mediaSrc(album.introImage));
+    predecode(mediaSrc(album.activeIntroSlide || album.introImage));
     predecode(mediaSrc(album.pages[0]));
   }
 
@@ -224,7 +349,7 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
     if (bookWrap) {
       const interior = bookWrap.querySelector(".interior");
       const cover = bookWrap.querySelector(".cover");
-      const interiorSrc = mediaSrc(album.introImage);
+      const interiorSrc = mediaSrc(album.activeIntroSlide || album.introImage);
       const coverSrc = mediaSrc(album.pages[0]);
       if (interior && interior.getAttribute("src") !== interiorSrc) interior.src = interiorSrc;
       if (cover && cover.getAttribute("src") !== coverSrc) cover.src = coverSrc;
@@ -382,7 +507,8 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
       saveHistorySnapshot();
       const flipToken = ++navToken;
       cancelActiveTransition();
-      const decodePromise = predecode(mediaSrc(targetAlbum.introImage), "high");
+      const openingSlide = targetAlbum.activeIntroSlide || targetAlbum.introImage;
+      const decodePromise = predecode(mediaSrc(openingSlide), "high");
       link.classList.add("opening");
       const flipLeadMs = isMobileMedia() ? 225 : 295;
       await Promise.all([sleep(flipLeadMs), Promise.race([decodePromise, sleep(flipLeadMs + 90)])]);
@@ -390,76 +516,22 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
         link.classList.remove("opening");
         return;
       }
-      navigate(link.href, { sourceBookLink: link, snapshotSaved: true });
+      navigate(link.href, { sourceBookLink: link, snapshotSaved: true, initialSlide: openingSlide });
     });
   }
 
   // Hero automatic slideshow
   const slidesEl = $(".slides");
   const shouldShowStage = route.path === "/journeys/" || route.hash === "#journeys" || hashIndex >= 0 || Boolean(closingSlug);
-  let lastPhotoId;
-  try { lastPhotoId = sessionStorage.getItem("last-hero-photo"); } catch {}
-  let upcoming = shuffleSlides(slides, lastPhotoId);
-  let heroVisible = !shouldShowStage;
-  let timer;
-  let warmTimer;
-  signal.addEventListener("abort", () => {
-    clearTimeout(timer);
-    clearTimeout(warmTimer);
+  startHeroSlideshow({
+    container: slidesEl,
+    target: $(".hero"),
+    slides,
+    storageKey: "last-hero-photo",
+    signal,
+    initialVisible: !shouldShowStage,
   });
 
-  function schedule() {
-    clearTimeout(timer);
-    if (signal.aborted || !slidesEl?.isConnected || slides.length < 2) return;
-    if (!reduced.matches && !document.hidden && heroVisible && scrollY < innerHeight) {
-      timer = setTimeout(show, HERO_INTERVAL_MS);
-    }
-  }
-
-  let pending;
-  async function show() {
-    if (signal.aborted || !slides.length || !slidesEl?.isConnected) return;
-    const slide = upcoming.shift();
-    if (!upcoming.length) upcoming = shuffleSlides(slides, slide.id);
-    const src = mediaSrc(slide);
-    const firstSlide = !slidesEl.querySelector("img");
-    const img = new Image();
-    img.alt = "";
-    img.decoding = "async";
-    if (firstSlide) img.fetchPriority = "high";
-    pending = img;
-    img.src = src;
-    if (!firstSlide) {
-      const entry = await predecode(src);
-      if (pending !== img || signal.aborted || !slidesEl.isConnected) return;
-      if (!entry) {
-        schedule();
-        return;
-      }
-    } else {
-      predecode(src, "high");
-    }
-    const previous = [...slidesEl.querySelectorAll("img")];
-    slidesEl.append(img);
-    try { sessionStorage.setItem("last-hero-photo", slide.id); } catch {}
-    if (previous.length) setTimeout(() => previous.forEach(el => el.remove()), 1700);
-    schedule();
-    clearTimeout(warmTimer);
-    if (slides.length > 1) {
-      warmTimer = setTimeout(() => {
-        if (!signal.aborted) predecode(mediaSrc(upcoming[0]), "low");
-      }, 1200);
-    }
-  }
-
-  document.addEventListener("visibilitychange", schedule, { signal });
-  reduced.addEventListener("change", schedule, { signal });
-
-  const heroObserver = new IntersectionObserver(entries => {
-    heroVisible = entries.some(e => e.isIntersecting);
-    schedule();
-  });
-  heroObserver.observe($(".hero"));
   const stageObserver = new IntersectionObserver(entries => {
     for (const entry of entries) {
       if (entry.isIntersecting && !stageBooks[active].dataset.hydrated) hydrateAlbum(active, true);
@@ -472,12 +544,8 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
     }
   }, { threshold: [.01, .18] });
   stageObserver.observe(journeysEl);
-  signal.addEventListener("abort", () => {
-    heroObserver.disconnect();
-    stageObserver.disconnect();
-  });
+  signal.addEventListener("abort", () => stageObserver.disconnect());
 
-  if (slides.length) show();
   observeNav(signal);
 
   if (restoredState && typeof restoredState.scrollY === "number" && !closingSlug) {
@@ -509,7 +577,7 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
   }, { signal });
 }
 
-function albumPage(route, { signal, restoredState } = {}) {
+function albumPage(route, { signal, restoredState, initialSlide } = {}) {
   const { book, next } = route;
   document.title = book.title + " · " + book.subtitle;
   setAlbumTheme(book);
@@ -519,9 +587,8 @@ function albumPage(route, { signal, restoredState } = {}) {
     ? `<a class="resume" href="${book.path}view/#${position}">从第 ${position} 页继续</a>` : "";
   const fallbackNext = next || albums[0];
   const nextFeature = fallbackNext?.featurePage ? mediaSrc(fallbackNext.featurePage) : "";
-  const featurePos = book.featurePosition ? ` style="object-position:${book.featurePosition}"` : "";
   app.innerHTML = `<section class="album-hero" data-slug="${book.slug}">
-    <img class="feature"${featurePos} src="${mediaSrc(book.introImage)}" alt="${book.featurePage.title}" fetchpriority="high" decoding="async">
+    <div class="slides"></div>
     <a class="back" href="/#${book.slug}">${arrow("left")} 旅程</a>
     <div class="description"><small>${volume(book)}</small>${info(book)}</div>
     <div class="start"><a href="${book.path}view/">开始观看 ${arrow()}</a>${resume}</div>
@@ -586,6 +653,25 @@ function albumPage(route, { signal, restoredState } = {}) {
   } else {
     window.scrollTo({ top: 0, behavior: "instant" });
   }
+
+  startHeroSlideshow({
+    container: $(".album-hero .slides"),
+    target: $(".album-hero"),
+    slides: book.introSlides,
+    storageKey: book.introSlides.length > 1 ? albumHeroKey(book.slug) : null,
+    signal,
+    initialVisible: window.scrollY < innerHeight,
+    initialSlide,
+    decorateImage(img, slide, firstSlide) {
+      img.className = firstSlide ? "feature initial" : "feature";
+      if (slide.id) img.dataset.slide = slide.id;
+      if (book.featurePosition) img.style.objectPosition = book.featurePosition;
+      if (firstSlide) img.alt = book.featurePage.title;
+    },
+    onShow(slide) {
+      book.activeIntroSlide = slide;
+    },
+  });
 }
 
 function about({ signal, restoredState } = {}) {
@@ -621,7 +707,7 @@ function mountRoute(route, options = {}) {
     currentStageSlug = route.book.slug;
     viewer(route.book, route.next, { signal, navigate });
   } else if (route.kind === "album") {
-    albumPage(route, { signal, restoredState: options.restoredState });
+    albumPage(route, { signal, restoredState: options.restoredState, initialSlide: options.initialSlide });
   } else if (route.kind === "about") {
     about({ signal, restoredState: options.restoredState });
   } else {
@@ -635,11 +721,12 @@ function resolveTransitionPlan(fromRoute, toRoute, options = {}) {
   }
   // 1. Physical book flip-open -> Album Hero full bleed
   if (options.sourceBookLink && toRoute.kind === "album") {
+    const openingSlide = options.initialSlide || toRoute.book.activeIntroSlide || toRoute.book.introImage;
     return {
       mode: "book-open",
       oldEl: options.sourceBookLink.querySelector(".interior"),
-      findNewEl: () => $(".album-hero .feature"),
-      prewarmUrl: mediaSrc(toRoute.book.introImage),
+      findNewEl: () => $(".album-hero .feature:last-of-type") || $(".album-hero .feature"),
+      prewarmUrl: mediaSrc(openingSlide),
     };
   }
   // 2. Album Hero -> Return to physical book on showcase stage
@@ -653,9 +740,9 @@ function resolveTransitionPlan(fromRoute, toRoute, options = {}) {
       return {
         mode: "book-close",
         closingSlug: slug,
-        oldEl: $(".album-hero .feature"),
+        oldEl: $(".album-hero .feature:last-of-type") || $(".album-hero .feature"),
         findNewEl: () => $(`#${slug} .open-book .interior`),
-        prewarmUrl: mediaSrc(fromRoute.book.introImage),
+        prewarmUrl: mediaSrc(fromRoute.book.activeIntroSlide || fromRoute.book.introImage),
       };
     }
   }
@@ -677,7 +764,7 @@ function resolveTransitionPlan(fromRoute, toRoute, options = {}) {
     if (n === toRoute.book.feature && window.scrollY < innerHeight * 0.65) {
       return {
         mode: "morph",
-        oldEl: $(".album-hero .feature"),
+        oldEl: $(".album-hero .feature:last-of-type") || $(".album-hero .feature"),
         findNewEl: () => $(".frame:last-child img:last-of-type"),
         prewarmUrl: mediaSrc(toRoute.book.featurePage),
       };
@@ -693,7 +780,7 @@ function resolveTransitionPlan(fromRoute, toRoute, options = {}) {
         return {
           mode: "morph",
           oldEl: $(".frame:last-child img:last-of-type"),
-          findNewEl: () => $(".album-hero .feature"),
+          findNewEl: () => $(".album-hero .feature:last-of-type") || $(".album-hero .feature"),
         };
       }
       return {
@@ -791,7 +878,11 @@ export async function navigate(targetHref, options = {}) {
         nextRoute.url.pathname + nextRoute.url.hash,
       );
     }
-    mountRoute(nextRoute, { restoredState: options.restoredState, closingSlug: plan.closingSlug });
+    mountRoute(nextRoute, {
+      restoredState: options.restoredState,
+      closingSlug: plan.closingSlug,
+      initialSlide: options.initialSlide,
+    });
     if (!options.popstate) saveHistorySnapshot();
     return true;
   };

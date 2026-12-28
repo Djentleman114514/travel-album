@@ -1,6 +1,6 @@
 # Quiet Light · 旅行摄影画册
 
-首页自动轮换日本与新加坡的 18 张旅行原片，向下滚动可依次打开日本《After the Lights》和新加坡《Between facades》。两本画册各有目录，共用平面跨页观看器。旧书签自动跳转到新版。
+首页自动轮换日本与新加坡的 18 张旅行横屏原片，向下滚动可依次打开各本画册；进入每本相册后的目录首屏也会随机轮换该册自己的横屏原片。各册共用平面跨页观看器，旧书签自动跳转到新版。
 
 当前分支、定稿进度和维护约定见 [AGENTS.md](AGENTS.md)。分册说明见[日本](japan/README.md)和[新加坡](docs/SINGAPORE_HANDOFF.md)。
 
@@ -54,6 +54,10 @@ npm test
   "intro": "一句话简介。",
   "feature": "s01",
   "featurePosition": "center center",
+  "introPhoto": "kyoto-courtyard",
+  "heroPhotos": [
+    { "id": "kyoto-courtyard", "file": "hero/courtyard.webp" }
+  ],
   "frontCover": "cover-front.webp",
   "backCover": "cover-back.webp",
   "spreads": [
@@ -62,7 +66,7 @@ npm test
 }
 ```
 
-其中 `id`、`slug`（默认取目录名）、`order`、`year`（默认 `2026`）、`feature`（默认首跨）、`featurePosition`、`surface` 均为可选字段。如需将该相册原片加入首页顶部轮播，把 `1920px` 宽横幅 WebP 放入 `homepage/hero/` 并在 `homepage/books.js` 的 `heroPhotos` 登记即可。
-3. 运行 `npm run build && npm test` 验证后提交推送。
+其中 `id`、`slug`（默认取目录名）、`order`、`year`（默认 `2026`）、`feature`（默认首跨）、`featurePosition`、`surface`、`introPhoto`、`heroPhotos` 均为可选字段。`heroPhotos` 仅接受横屏原片（推荐 `1920px` 宽 WebP），用于在进入该相册后的首屏背景随机轮换；未配置时回退为 `feature` 代表跨页。如需将该相册原片同时加入首页顶部轮播，把 `1920px` 宽横幅 WebP 放入 `homepage/hero/` 并在 `homepage/books.js` 的 `heroPhotos` 登记即可。
+3. 运行 `npm run build && npm test` 验证，并同步更新 `AGENTS.md`、`README.md` 及对应画册说明文档后再提交推送。
 
 书架上游许可证见 `LICENSE-library`，历史许可记录见 `japan/THIRD_PARTY_NOTICES.md`。Instrument Serif、Inter Tight 和 Noto Serif SC 由 Fontsource 提供，字体及许可证随站点一起构建。

@@ -101,8 +101,8 @@ async function render({ id, file, title }, w = width) {
 
   if (id === "front") {
     const ink = "#20180f";
-    const title = Array.from(album.title, (ch, i) => type(ch, 621, 139 + 77 * i, 61, 0, ink)).join("");
-    layers.push(overlay(title + type(String(album.year), 621, 525, 25, 4, ink, "middle", "Baskerville, serif"), w));
+    const title = Array.from(album.title, (ch, i) => type(ch, 357, 330 + 70 * i, 56, 0, ink)).join("");
+    layers.push(overlay(title + type(String(album.year), 357, 678, 24, 4, ink, "middle", "Baskerville, serif"), w));
   } else if (id === "dedication") {
     layers.push(overlay(paragraph(copy.dedication, 773, 516, 24, 4, 42, 84, 9)));
   } else if (id === "introduction") {
@@ -120,12 +120,38 @@ async function render({ id, file, title }, w = width) {
     .toFile(join(root, file));
 }
 
+const heroSources = {
+  "scu-glass": "IMG20260331182942.png",
+  "scu-jacaranda": "blue.png",
+  "scu-cloud": "IMG_20260729_203444.png",
+  "scu-lake": "IMG20260608195925.png",
+  "scu-lamps": "IMG20260917192530.png",
+  "scu-closing": "IMG20260114185100.png",
+};
+
+async function renderHero({ id, file }) {
+  const source = heroSources[id];
+  if (!source) throw new Error("Missing hero photo source for " + id);
+  const full = join(root, file);
+  mkdirSync(join(full, ".."), { recursive: true });
+  await sharp(join(graded, source)).autoOrient()
+    .resize({ width: 1920, withoutEnlargement: true })
+    .webp({ quality: 90, effort: 6, smartSubsample: true })
+    .toFile(full);
+}
+
 mkdirSync(join(root, "spreads"), { recursive: true });
 const copyOnly = process.argv.includes("--copy-only");
-if (!copyOnly) {
-  await render({ id: "front", file: album.frontCover }, 768);
-  await render({ id: "back", file: album.backCover }, 768);
-}
-for (const spread of album.spreads) {
-  if (!copyOnly || Object.hasOwn(copy, spread.id)) await render(spread);
+const heroOnly = process.argv.includes("--hero-only");
+if (heroOnly) {
+  for (const hero of album.heroPhotos ?? []) await renderHero(hero);
+} else {
+  if (!copyOnly) {
+    await render({ id: "front", file: album.frontCover }, 768);
+    await render({ id: "back", file: album.backCover }, 768);
+    for (const hero of album.heroPhotos ?? []) await renderHero(hero);
+  }
+  for (const spread of album.spreads) {
+    if (!copyOnly || Object.hasOwn(copy, spread.id)) await render(spread);
+  }
 }

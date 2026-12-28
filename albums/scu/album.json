@@ -12,6 +12,33 @@
   "backCover": "back.webp",
   "feature": "glass",
   "featurePosition": "54% center",
+  "introPhoto": "scu-glass",
+  "heroPhotos": [
+    {
+      "id": "scu-glass",
+      "file": "hero/glass.webp"
+    },
+    {
+      "id": "scu-jacaranda",
+      "file": "hero/jacaranda.webp"
+    },
+    {
+      "id": "scu-cloud",
+      "file": "hero/cloud.webp"
+    },
+    {
+      "id": "scu-lake",
+      "file": "hero/lake.webp"
+    },
+    {
+      "id": "scu-lamps",
+      "file": "hero/lamps.webp"
+    },
+    {
+      "id": "scu-closing",
+      "file": "hero/closing.webp"
+    }
+  ],
   "spreads": [
     {
       "id": "dedication",
@@ -30,8 +57,13 @@
     },
     {
       "id": "books",
-      "title": "书脊与窗格",
+      "title": "书脊",
       "file": "spreads/books.webp"
+    },
+    {
+      "id": "windows",
+      "title": "窗格",
+      "file": "spreads/windows.webp"
     },
     {
       "id": "pottery",
@@ -45,8 +77,13 @@
     },
     {
       "id": "stairs",
-      "title": "楼梯与连廊",
+      "title": "楼梯",
       "file": "spreads/stairs.webp"
+    },
+    {
+      "id": "walkway",
+      "title": "连廊",
+      "file": "spreads/walkway.webp"
     },
     {
       "id": "corridor",
@@ -140,7 +177,7 @@
     },
     {
       "id": "sunlight",
-      "title": "楼窗与树间的落日",
+      "title": "楼窗",
       "file": "spreads/sunlight.webp"
     },
     {
@@ -162,6 +199,11 @@
       "id": "lamps",
       "title": "路灯",
       "file": "spreads/lamps.webp"
+    },
+    {
+      "id": "avenue",
+      "title": "街灯与车流",
+      "file": "spreads/avenue.webp"
     },
     {
       "id": "closing",
