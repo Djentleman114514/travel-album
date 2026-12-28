@@ -272,6 +272,8 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
 }
 
 .album-hero { padding: 0 8vw 12svh; align-items: end; grid-template-columns: 1fr auto; }
+/* Keep the photo's bottom camera imprint clear of the centered scroll cue. */
+.album-hero[data-slug="japan"] .feature { height: 111%; }
 .album-hero::before { background: linear-gradient(0deg, #060606dd, #06060655 66%, #06060688); }
 .album-hero .scroll { bottom: 4svh; }
 .back { position: absolute; top: 5svh; left: var(--gutter); display: flex; gap: 15px; align-items: center; }

@@ -1143,6 +1143,27 @@ test("regression #3: browser back restores exact scrolled position for both #con
   }
 });
 
+test("opening a book uses its original photo for the transition and album intro only", async () => {
+  for (const [slug, photoId] of [["japan", "japan-shibuya-night"], ["singapore", "singapore-merlion-night"]]) {
+    const { win, doc, errors, cleanup } = await bootQuietApp({
+      initialUrl: "http://127.0.0.1:4180/#" + slug,
+      reverseAlbums: true,
+    });
+    try {
+      const { albums, heroSlides } = win.__modules["catalog.js"];
+      const book = albums.find(album => album.slug === slug);
+      const photo = heroSlides.find(slide => slide.id === photoId);
+      assert.equal(doc.querySelector(`#${slug} .interior`).src, photo.src);
+      await win.__modules["main.js"].navigate(book.path);
+      assert.equal(doc.querySelector(".album-hero .feature").src, photo.src);
+      assert.equal(doc.querySelector(`#spread-${book.feature} img`).src, book.pages[book.feature].thumb);
+      assert.deepEqual(errors, []);
+    } finally {
+      cleanup();
+    }
+  }
+});
+
 test("regression #4: homepage hero auto-rotates original photos without captions or manual controls while keeping about backdrop intact", async () => {
   for (const reverseAlbums of [false, true]) {
     const { win, doc, MiniEvent, wait, errors, cleanup } = await bootQuietApp({
@@ -1365,6 +1386,7 @@ test("standard albums/<slug>/album.json builds, versions, routes and renders wit
       await win.__modules["main.js"].navigate("http://127.0.0.1:4180/journeys/kyoto/");
       await wait(180);
       assert.equal(doc.querySelector(".album-hero .feature")?.getAttribute("style"), "object-position:60% center");
+      assert.equal(doc.querySelector(".album-hero .feature").src, kyoto.pages[kyoto.feature].src);
       assert.equal(doc.documentElement.style.getPropertyValue("--bg"), "#12100e");
       assert.match(doc.querySelector(".description").textContent, /Vol\. 03/);
       assert.match(doc.querySelector(".description").textContent, /2027.*2 Spreads/);

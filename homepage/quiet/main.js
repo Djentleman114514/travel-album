@@ -10,7 +10,8 @@ export const HERO_INTERVAL_MS = 5500;
 albums.forEach((book, i) => {
   book.number = i + 1;
   book.featurePage = book.pages[book.feature];
-  book.featureImage = book.featurePage?.src || "";
+  book.introImage = heroSlides.find(slide => slide.album === book.slug && slide.id === book.introPhoto)
+    ?? book.featurePage;
 });
 
 // Stable slug + spread-ID reference so reordering albums never breaks the about backdrop.
@@ -194,7 +195,7 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
 
   function warmAlbum(album) {
     if (!album) return;
-    predecode(mediaSrc(album.featurePage));
+    predecode(mediaSrc(album.introImage));
     predecode(mediaSrc(album.pages[0]));
   }
 
@@ -210,7 +211,7 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
     if (bookWrap) {
       const interior = bookWrap.querySelector(".interior");
       const cover = bookWrap.querySelector(".cover");
-      const interiorSrc = mediaSrc(album.featurePage);
+      const interiorSrc = mediaSrc(album.introImage);
       const coverSrc = mediaSrc(album.pages[0]);
       if (interior && interior.getAttribute("src") !== interiorSrc) interior.src = interiorSrc;
       if (cover && cover.getAttribute("src") !== coverSrc) cover.src = coverSrc;
@@ -368,7 +369,7 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
       saveHistorySnapshot();
       const flipToken = ++navToken;
       cancelActiveTransition();
-      const decodePromise = predecode(mediaSrc(targetAlbum.featurePage), "high");
+      const decodePromise = predecode(mediaSrc(targetAlbum.introImage), "high");
       link.classList.add("opening");
       const flipLeadMs = isMobileMedia() ? 225 : 295;
       await Promise.all([sleep(flipLeadMs), Promise.race([decodePromise, sleep(flipLeadMs + 90)])]);
@@ -499,7 +500,7 @@ function albumPage(route, { signal, restoredState } = {}) {
   const nextFeature = fallbackNext?.featurePage ? mediaSrc(fallbackNext.featurePage) : "";
   const featurePos = book.featurePosition ? ` style="object-position:${book.featurePosition}"` : "";
   app.innerHTML = `<section class="album-hero" data-slug="${book.slug}">
-    <img class="feature"${featurePos} src="${mediaSrc(book.featurePage)}" alt="${book.featurePage.title}" fetchpriority="high" decoding="async">
+    <img class="feature"${featurePos} src="${mediaSrc(book.introImage)}" alt="${book.featurePage.title}" fetchpriority="high" decoding="async">
     <a class="back" href="/#${book.slug}">${arrow("left")} 旅程</a>
     <div class="description"><small>${volume(book)}</small>${info(book)}</div>
     <div class="start"><a href="${book.path}view/">开始观看 ${arrow()}</a>${resume}</div>
@@ -617,7 +618,7 @@ function resolveTransitionPlan(fromRoute, toRoute, options = {}) {
       mode: "book-open",
       oldEl: options.sourceBookLink.querySelector(".interior"),
       findNewEl: () => $(".album-hero .feature"),
-      prewarmUrl: mediaSrc(toRoute.book.featurePage),
+      prewarmUrl: mediaSrc(toRoute.book.introImage),
     };
   }
   // 2. Album Hero -> Return to physical book on showcase stage
@@ -633,7 +634,7 @@ function resolveTransitionPlan(fromRoute, toRoute, options = {}) {
         closingSlug: slug,
         oldEl: $(".album-hero .feature"),
         findNewEl: () => $(`#${slug} .open-book .interior`),
-        prewarmUrl: mediaSrc(fromRoute.book.featurePage),
+        prewarmUrl: mediaSrc(fromRoute.book.introImage),
       };
     }
   }
