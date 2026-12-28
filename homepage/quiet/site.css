@@ -51,6 +51,7 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
 .slides { isolation: isolate; }
 .slides img { z-index: auto; will-change: transform, opacity; animation: fade 1.6s both, breathe 7.2s linear both; }
 .slides img:only-child { animation-duration: .65s, 7.2s; }
+.album-hero .slides img.initial { animation: breathe 7.2s linear both; }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes breathe { from { transform: scale3d(1.06, 1.06, 1); } to { transform: scale3d(1, 1, 1); } }
 .hero::before, .album-hero::before, .about-image::before, .next-journey::before {
@@ -436,6 +437,7 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
 
   .album-hero::before { background: linear-gradient(0deg,#060606df,#06060680 55%,#06060655); }
   .album-hero[data-slug="singapore"] .feature { object-position: 90% center; }
+  .album-hero[data-slug="singapore"] .feature:not([data-slide="singapore-merlion-night"]) { object-position: center; }
   .album-hero { grid-template-columns: 1fr; align-content: end; gap: 5vh; padding-bottom: 18svh; }
   .next-journey { height: 30svh; gap: 14px; }
   .next-journey small { position: absolute; top: 24%; }

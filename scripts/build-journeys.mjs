@@ -51,6 +51,26 @@ async function publishStandardAsset(site, rootDir, relPath, stem, expectedSize, 
   return writeHashedArt(site, stem, output);
 }
 
+async function publishHeroAsset(site, rootDir, relPath, id, album, label) {
+  const fullPath = resolveInside(rootDir, relPath, label);
+  const bytes = readFileSync(fullPath);
+  const meta = await sharp(bytes).metadata();
+  if (!meta.width || !meta.height || meta.width <= meta.height) {
+    throw new Error(`${label} must be landscape, got ${meta.width}x${meta.height}`);
+  }
+  const cleanWebp = relPath.toLowerCase().endsWith(".webp") && !meta.exif && !meta.xmp && !meta.iptc;
+  const desktop = cleanWebp
+    ? bytes
+    : await sharp(bytes).webp({ quality: 90, effort: 6 }).toBuffer();
+  const mobile = await sharp(desktop).resize({ height: 640 }).webp({ quality: 88, effort: 6 }).toBuffer();
+  return {
+    id,
+    album,
+    src: writeHashedArt(site, "hero-" + id, desktop),
+    mobile: writeHashedArt(site, `hero-${id}-m`, mobile),
+  };
+}
+
 function loadStandardAlbum(albumsDir, folder) {
   const albumRoot = join(albumsDir, folder);
   const manifestPath = join(albumRoot, "album.json");
@@ -90,6 +110,31 @@ function loadStandardAlbum(albumsDir, folder) {
   if (!seenIds.has(feature)) {
     throw new Error(`Feature spread "${feature}" not found in ${manifestPath}`);
   }
+  const heroPhotos = [];
+  if (raw.heroPhotos !== undefined) {
+    if (!Array.isArray(raw.heroPhotos)) {
+      throw new Error(`"heroPhotos" in ${manifestPath} must be an array`);
+    }
+    const seenHeroIds = new Set();
+    for (const [index, item] of raw.heroPhotos.entries()) {
+      const file = typeof item === "string" ? item : item?.file;
+      if (typeof file !== "string" || !file.trim()) {
+        throw new Error(`Hero photo #${index + 1} in ${manifestPath} is missing "file"`);
+      }
+      const stem = file.split("/").at(-1).replace(/\.[^.]+$/, "");
+      const heroId = typeof item === "object" && typeof item?.id === "string" && item.id.trim()
+        ? item.id.trim()
+        : `${slug}-${stem}`;
+      if (!SLUG_RE.test(heroId)) {
+        throw new Error(`Invalid hero photo id "${heroId}" in ${manifestPath}`);
+      }
+      if (seenHeroIds.has(heroId)) {
+        throw new Error(`Duplicate hero photo id "${heroId}" in ${manifestPath}`);
+      }
+      seenHeroIds.add(heroId);
+      heroPhotos.push({ id: heroId, file });
+    }
+  }
   const book = {
     id,
     order: raw.order,
@@ -103,6 +148,9 @@ function loadStandardAlbum(albumsDir, folder) {
     reader: `/journeys/${slug}/view/`,
     pageCount: spreads.length * 2 + 2,
   };
+  if (typeof raw.introPhoto === "string" && raw.introPhoto.trim()) {
+    book.introPhoto = raw.introPhoto.trim();
+  }
   if (typeof raw.featurePosition === "string" && raw.featurePosition.trim()) {
     book.featurePosition = raw.featurePosition.trim();
   }
@@ -119,6 +167,7 @@ function loadStandardAlbum(albumsDir, folder) {
         frontCover: raw.frontCover,
         backCover: raw.backCover,
         spreads,
+        heroPhotos,
       },
     },
   };
@@ -324,6 +373,16 @@ export async function buildJourneys(root, site) {
   fonts(root, site);
   mkdirSync(join(site, "art"), { recursive: true });
   const entries = discoverAlbums(root);
+  const heroSlides = await Promise.all(heroPhotos.map(async ({ id, album }) => {
+    const bytes = readFileSync(join(root, "homepage/hero", id + ".webp"));
+    const mobileBuffer = await sharp(bytes).resize({ height: 640 }).webp({ quality: 88, effort: 6 }).toBuffer();
+    return {
+      id,
+      album,
+      src: writeHashedArt(site, "hero-" + id, bytes),
+      mobile: writeHashedArt(site, `hero-${id}-m`, mobileBuffer),
+    };
+  }));
   const albums = [];
   const routes = ["about", "journeys"];
   for (const { book, source } of entries) {
@@ -333,7 +392,28 @@ export async function buildJourneys(root, site) {
     const path = "/journeys/" + book.slug + "/";
     const cover = book.cover || pages[0].src.split("?")[0].replace(/^\//, "");
     const pageCount = pages.length * 2 - 2;
-    albums.push({ ...book, cover, pageCount, feature, pages, path, subtitle: source.edition.title, count: pages.length - 2 });
+    const albumHeroSlides = source.kind === "standard" && source.edition.heroPhotos?.length
+      ? await Promise.all(source.edition.heroPhotos.map(({ id, file }) =>
+        publishHeroAsset(site, source.root, file, id, book.slug, `${book.slug} heroPhoto ${id}`)))
+      : [];
+    const seenHeroIds = new Set(albumHeroSlides.map(slide => slide.id));
+    for (const slide of heroSlides) {
+      if (slide.album === book.slug && !seenHeroIds.has(slide.id)) {
+        albumHeroSlides.push(slide);
+        seenHeroIds.add(slide.id);
+      }
+    }
+    albums.push({
+      ...book,
+      cover,
+      pageCount,
+      feature,
+      pages,
+      heroSlides: albumHeroSlides,
+      path,
+      subtitle: source.edition.title,
+      count: pages.length - 2,
+    });
     routes.push(path, path + "view");
     // Old bookmarks lead straight to the shared viewer.
     if (source.base) {
@@ -349,16 +429,6 @@ export async function buildJourneys(root, site) {
   const id = new URLSearchParams(location.search).get("book");
   location.replace(albums.get(id) || "/#journeys");
 </script>\n`);
-  const heroSlides = await Promise.all(heroPhotos.map(async ({ id, album }) => {
-    const bytes = readFileSync(join(root, "homepage/hero", id + ".webp"));
-    const mobileBuffer = await sharp(bytes).resize({ height: 640 }).webp({ quality: 88, effort: 6 }).toBuffer();
-    return {
-      id,
-      album,
-      src: writeHashedArt(site, "hero-" + id, bytes),
-      mobile: writeHashedArt(site, `hero-${id}-m`, mobileBuffer),
-    };
-  }));
   writeFileSync(
     join(site, "quiet/catalog.js"),
     `export const albums = ${JSON.stringify(albums)};\nexport const heroSlides = ${JSON.stringify(heroSlides)};\n`,
