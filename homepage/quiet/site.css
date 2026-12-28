@@ -157,9 +157,10 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
   gap: clamp(4px, .9svh, 12px);
   max-height: 44svh;
   overflow-y: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   width: 100%;
 }
+.catalog-list::-webkit-scrollbar { display: none; }
 .catalog-item {
   display: flex;
   align-items: baseline;
@@ -395,10 +396,8 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
     max-height: none;
     overflow-x: auto;
     overflow-y: hidden;
-    scrollbar-width: none;
     padding-inline: 12px;
   }
-  .catalog-list::-webkit-scrollbar { display: none; }
   .catalog-item {
     flex-shrink: 0;
     gap: 7px;
