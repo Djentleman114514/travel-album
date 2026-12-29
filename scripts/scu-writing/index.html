@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>川大路二段 · 文稿</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/editor.js"></script>
+</head>
+<body>
+  <aside id="sidebar">
+    <section class="brand">
+      <small>QUIET LIGHT　 /　 2026</small>
+      <h1>川大路二段</h1>
+      <div class="row"><label for="meter">文稿进度</label><output id="progress"></output></div>
+      <progress id="meter" value="0" max="50"></progress>
+      <div class="row filters">
+        <select id="filter" aria-label="筛选"><option value="">全部条目</option><option value="text">独立文案</option><option value="pending">待填写</option></select>
+        <button id="sort">调整图序</button>
+      </div>
+    </section>
+    <nav id="list" aria-label="条目"></nav>
+  </aside>
+  <button id="shade" aria-label="收起目录"></button>
+  <main>
+    <header class="row">
+      <button id="menu">☰　目录</button>
+      <span id="location"></span>
+      <div class="actions"><button id="state" title="立即保存">正在载入</button><button id="download" class="primary">导出文稿 ↓</button></div>
+    </header>
+    <div class="desk">
+      <section class="stage">
+        <button id="zoom" title="放大查看"><img id="picture" alt=""></button>
+        <div class="row"><span id="filename"></span><button id="switch">看跨页</button></div>
+      </section>
+      <section class="paper">
+        <small id="category"></small>
+        <h2 id="title"></h2>
+        <textarea id="copy" aria-label="填写文案" spellcheck="false" disabled></textarea>
+        <div class="row count"><label><input type="checkbox" id="blank"> 此处留白</label><output id="length"></output></div>
+        <div id="note"></div>
+        <footer class="row"><button id="prev">←　上一项</button><span id="number"></span><button id="next">下一项　→</button></footer>
+      </section>
+    </div>
+  </main>
+  <dialog id="light"><button aria-label="关闭大图">×</button><img alt="大图"></dialog>
+  <dialog id="sorter">
+    <header class="row"><h2>调整图序</h2><button id="cancel">取消</button></header>
+    <p>拖动照片，或选中后点箭头移动。文案随图移动，保留原跨页标记供核对。只保存你的排序建议。</p>
+    <div id="grid"></div>
+    <footer class="row"><button id="reset">按样册顺序</button><div><button id="before">← 前移</button>　<button id="after">后移 →</button></div><button id="apply" class="primary">保存顺序</button></footer>
+  </dialog>
+</body>
+</html>
