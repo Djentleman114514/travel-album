@@ -208,6 +208,14 @@ let currentStageSlug = albums[0]?.slug || "";
 let navToken = 0;
 let activeVT = null;
 let scrollSaveTimer;
+let closeSettleCleanup = null;
+
+const BOOK_TRANSITION_CLASSES = [
+  "opening", "opening-ready",
+  "closing", "closing-fold", "is-closing",
+  "closing-back", "closing-back-turn", "is-turning-back",
+  "closing-front", "is-settling",
+];
 
 function saveHistorySnapshot(extra = {}) {
   try {
@@ -226,7 +234,32 @@ function clearTransitionNames() {
   }
 }
 
+function resetBookVisualState(bookEl, restoreDefaultSpread = false) {
+  if (!bookEl) return;
+  bookEl.classList.remove(...BOOK_TRANSITION_CLASSES);
+  bookEl.querySelector(".back-cover")?.remove();
+  if (restoreDefaultSpread) {
+    const album = albums.find(item => item.slug === bookEl.dataset.slug);
+    if (album) {
+      const defaultSrc = mediaSrc(album.activeIntroSlide || album.introImage);
+      const interior = bookEl.querySelector(".interior");
+      const leafSpread = bookEl.querySelector(".leaf-spread");
+      if (interior && defaultSrc && interior.getAttribute("src") !== defaultSrc) interior.src = defaultSrc;
+      if (leafSpread && defaultSrc && leafSpread.getAttribute("src") !== defaultSrc) leafSpread.src = defaultSrc;
+    }
+  }
+}
+
+function clearCloseSettle(restoreDefaultSpread = true) {
+  if (closeSettleCleanup) {
+    const cleanup = closeSettleCleanup;
+    closeSettleCleanup = null;
+    cleanup(restoreDefaultSpread);
+  }
+}
+
 function cancelActiveTransition(openingBook = null) {
+  clearCloseSettle(true);
   if (activeVT) {
     const vt = activeVT;
     activeVT = null;
@@ -234,9 +267,9 @@ function cancelActiveTransition(openingBook = null) {
   }
   clearTransitionNames();
   delete document.documentElement.dataset.vt;
-  for (const el of document.querySelectorAll(".open-book.opening, .open-book.closing")) {
+  for (const el of document.querySelectorAll(".open-book")) {
     // Keep the current book unfolded until the browser captures its interior.
-    if (el !== openingBook) el.classList.remove("opening", "closing");
+    if (el !== openingBook) resetBookVisualState(el, true);
   }
 }
 
@@ -246,7 +279,7 @@ function observeNav(signal) {
   addEventListener("scroll", update, { passive: true, signal });
 }
 
-function home(route, { signal, restoredState, closingSlug } = {}) {
+function home(route, { signal, restoredState, closingSlug, closingMedia } = {}) {
   document.title = "Fragments · 拾零";
   setAlbumTheme(null);
 
@@ -268,6 +301,13 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
   const slides = Array.isArray(heroSlides) && heroSlides.length
     ? heroSlides
     : albums.filter(a => a.featurePage).map(album => album.featurePage);
+
+  const closingClassFor = slug => {
+    if (closingSlug !== slug || !closingMedia) return "";
+    if (closingMedia.kind === "back-cover") return " closing-back";
+    if (closingMedia.kind === "front-cover") return " closing-front";
+    return " closing";
+  };
 
   app.innerHTML = `${header}<section class="hero">
     <div class="slides"></div>
@@ -296,10 +336,13 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
     </div>
     <div class="stage-showcase">
       ${albums.map((album, i) => `<div class="stage-book${i === active ? " active" : ""}" id="${album.slug}" data-index="${i}"${i === active ? "" : " inert"}>
-        <a class="open-book${closingSlug === album.slug ? " closing" : ""}" href="${album.path}" data-slug="${album.slug}" aria-label="翻开${album.zh}相册">
+        <a class="open-book${closingClassFor(album.slug)}" href="${album.path}" data-slug="${album.slug}" aria-label="翻开${album.zh}相册">
           <div class="binding">
             <img class="interior" data-role="interior" alt="" decoding="async">
-            <img class="cover" data-role="cover" alt="${album.subtitle}" decoding="async">
+            <div class="leaf" aria-hidden="true">
+              <img class="cover" data-role="cover" alt="${album.subtitle}" decoding="async">
+              <div class="leaf-inner"><img class="leaf-spread" data-role="leaf-spread" alt="" decoding="async"></div>
+            </div>${closingSlug === album.slug && closingMedia?.kind === "back-cover" && closingMedia.src ? `\n            <img class="back-cover" data-role="back-cover" src="${closingMedia.src}" alt="" decoding="async">` : ""}
           </div>
           <span>翻开 ${arrow()}</span>
         </a>
@@ -322,7 +365,7 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
   const stageDetail = $(".stage-detail");
 
   for (const album of albums) {
-    if (closingSlug !== album.slug) {
+    if (closingSlug !== album.slug || closingMedia?.temporarySpread) {
       album.activeIntroSlide = pickNextSlide(album.introSlides, albumHeroKey(album.slug)) || album.introImage;
     }
   }
@@ -344,10 +387,20 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
     const bookWrap = stageBooks[index];
     if (bookWrap) {
       const interior = bookWrap.querySelector(".interior");
+      const leafSpread = bookWrap.querySelector(".leaf-spread");
       const cover = bookWrap.querySelector(".cover");
-      const interiorSrc = mediaSrc(album.activeIntroSlide || album.introImage);
+      const bookEl = bookWrap.querySelector(".open-book");
+      const useClosingSpread = closingSlug === album.slug
+        && closingMedia?.kind === "spread"
+        && closingMedia.src
+        && bookEl
+        && (bookEl.classList.contains("closing") || bookEl.classList.contains("closing-fold") || bookEl.classList.contains("is-closing"));
+      const interiorSrc = useClosingSpread
+        ? closingMedia.src
+        : mediaSrc(album.activeIntroSlide || album.introImage);
       const coverSrc = mediaSrc(album.pages[0]);
       if (interior && interior.getAttribute("src") !== interiorSrc) interior.src = interiorSrc;
+      if (leafSpread && leafSpread.getAttribute("src") !== interiorSrc) leafSpread.src = interiorSrc;
       if (cover && cover.getAttribute("src") !== coverSrc) cover.src = coverSrc;
       bookWrap.dataset.hydrated = "1";
     }
@@ -368,6 +421,7 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
 
   function selectAlbum(nextIndex, direction = 0, persistHistory = true) {
     if (nextIndex < 0 || nextIndex >= albums.length || nextIndex === active) return;
+    clearCloseSettle(true);
     const dir = direction || (nextIndex > active ? 1 : -1);
     const prevIndex = active;
     active = nextIndex;
@@ -501,14 +555,20 @@ function home(route, { signal, restoredState, closingSlug } = {}) {
       const flipToken = ++navToken;
       cancelActiveTransition();
       const openingSlide = targetAlbum.activeIntroSlide || targetAlbum.introImage;
-      const decodePromise = predecode(mediaSrc(openingSlide), "high");
+      const openingSrc = mediaSrc(openingSlide);
+      const interiorImg = link.querySelector(".interior");
+      const leafSpreadImg = link.querySelector(".leaf-spread");
+      if (interiorImg && interiorImg.getAttribute("src") !== openingSrc) interiorImg.src = openingSrc;
+      if (leafSpreadImg && leafSpreadImg.getAttribute("src") !== openingSrc) leafSpreadImg.src = openingSrc;
+      const decodePromise = predecode(openingSrc, "high");
       link.classList.add("opening");
       const flipLeadMs = isMobileMedia() ? 225 : 295;
       await Promise.all([sleep(flipLeadMs), Promise.race([decodePromise, sleep(flipLeadMs + 90)])]);
       if (flipToken !== navToken || signal.aborted) {
-        link.classList.remove("opening");
+        link.classList.remove("opening", "opening-ready");
         return;
       }
+      link.classList.add("opening-ready");
       navigate(link.href, { sourceBookLink: link, snapshotSaved: true, initialSlide: openingSlide });
     });
   }
@@ -688,6 +748,7 @@ function about({ signal, restoredState } = {}) {
 }
 
 function mountRoute(route, options = {}) {
+  clearCloseSettle(false);
   activeController?.abort();
   activeController = new AbortController();
   const { signal } = activeController;
@@ -702,13 +763,59 @@ function mountRoute(route, options = {}) {
   } else if (route.kind === "about") {
     about({ signal, restoredState: options.restoredState });
   } else {
-    home(route, { signal, restoredState: options.restoredState, closingSlug: options.closingSlug });
+    home(route, {
+      signal,
+      restoredState: options.restoredState,
+      closingSlug: options.closingSlug,
+      closingMedia: options.closingMedia,
+    });
   }
 }
 
+function isReturningToStage(toRoute, slug, options) {
+  return toRoute.path === "/journeys/"
+    || toRoute.hash === "#" + slug
+    || toRoute.hash === "#journeys"
+    || Boolean(options.restoredState && options.restoredState.scrollY >= innerHeight * 0.5);
+}
+
+function resolveViewerClosingMedia(book) {
+  const n = Math.max(0, Math.min(book.pages.length - 1, Number(app.dataset.viewerPage) || 0));
+  const currentPage = book.pages[n];
+  if (!currentPage) return { kind: "spread", src: mediaSrc(book.activeIntroSlide || book.introImage) };
+  if (currentPage.id) {
+    return { kind: "spread", src: mediaSrc(currentPage), temporarySpread: true };
+  }
+  if (n > book.count) {
+    return { kind: "back-cover", src: mediaSrc(currentPage) };
+  }
+  return { kind: "front-cover", src: mediaSrc(book.pages[0]) };
+}
+
 function resolveTransitionPlan(fromRoute, toRoute, options = {}) {
+  // Always keep the finished album selected when returning to the journeys stage,
+  // even under reduced motion or without View Transitions support.
+  let stageClosingSlug = null;
+  let stageClosingMedia = null;
+  if (fromRoute && toRoute.kind === "home") {
+    const slug = fromRoute.book?.slug;
+    if (slug && isReturningToStage(toRoute, slug, options)) {
+      if (fromRoute.kind === "viewer") {
+        stageClosingSlug = slug;
+        stageClosingMedia = resolveViewerClosingMedia(fromRoute.book);
+      } else if (fromRoute.kind === "album" && window.scrollY < innerHeight * 0.65) {
+        stageClosingSlug = slug;
+        stageClosingMedia = { kind: "spread", src: mediaSrc(fromRoute.book.activeIntroSlide || fromRoute.book.introImage) };
+      }
+    }
+  }
+
   if (!fromRoute || reduced.matches || !document.startViewTransition) {
-    return { mode: "none" };
+    return {
+      mode: "none",
+      closingSlug: stageClosingSlug,
+      closingMedia: reduced.matches ? null : stageClosingMedia,
+    };
   }
   // 1. Physical book flip-open -> Album Hero full bleed
   if (options.sourceBookLink && toRoute.kind === "album") {
@@ -720,22 +827,33 @@ function resolveTransitionPlan(fromRoute, toRoute, options = {}) {
       prewarmUrl: mediaSrc(openingSlide),
     };
   }
-  // 2. Album Hero -> Return to physical book on showcase stage
-  if (fromRoute.kind === "album" && toRoute.kind === "home" && window.scrollY < innerHeight * 0.65) {
-    const slug = fromRoute.book.slug;
-    const returningToStage = toRoute.path === "/journeys/"
-      || toRoute.hash === "#" + slug
-      || toRoute.hash === "#journeys"
-      || (options.restoredState && options.restoredState.scrollY >= innerHeight * 0.5);
-    if (returningToStage) {
+  // 2. Album Hero or Viewer -> Return to physical book on showcase stage
+  if (stageClosingSlug && stageClosingMedia) {
+    const slug = stageClosingSlug;
+    if (fromRoute.kind === "viewer") {
+      const oldEl = $(".frame:last-child img:last-of-type");
+      const targetSelector = stageClosingMedia.kind === "back-cover"
+        ? `#${slug} .open-book .back-cover`
+        : stageClosingMedia.kind === "front-cover"
+          ? `#${slug} .open-book .cover`
+          : `#${slug} .open-book .interior`;
       return {
         mode: "book-close",
         closingSlug: slug,
-        oldEl: $(".album-hero .feature:last-of-type") || $(".album-hero .feature"),
-        findNewEl: () => $(`#${slug} .open-book .interior`),
-        prewarmUrl: mediaSrc(fromRoute.book.activeIntroSlide || fromRoute.book.introImage),
+        closingMedia: stageClosingMedia,
+        oldEl,
+        findNewEl: () => $(targetSelector),
+        prewarmUrl: mediaSrc(fromRoute.book.pages[0]),
       };
     }
+    return {
+      mode: "book-close",
+      closingSlug: slug,
+      closingMedia: stageClosingMedia,
+      oldEl: $(".album-hero .feature:last-of-type") || $(".album-hero .feature"),
+      findNewEl: () => $(`#${slug} .open-book .interior`),
+      prewarmUrl: stageClosingMedia.src,
+    };
   }
   // 3. Album Contents thumbnail -> Viewer spread
   if (fromRoute.kind === "album" && toRoute.kind === "viewer" && fromRoute.book === toRoute.book) {
@@ -787,6 +905,66 @@ function resolveTransitionPlan(fromRoute, toRoute, options = {}) {
     }
   }
   return { mode: "fade" };
+}
+
+function playBookCloseAnimation(slug, closingMedia, token) {
+  if (!slug || !closingMedia || reduced.matches) return;
+  const closingBook = $(`#${slug} .open-book`);
+  if (!closingBook || !closingBook.isConnected) return;
+
+  const isSpread = closingMedia.kind === "spread";
+  const isBack = closingMedia.kind === "back-cover";
+  const isFront = closingMedia.kind === "front-cover";
+  const prepareClass = isBack ? "closing-back-turn" : isFront ? "closing-front" : "closing-fold";
+  const activeClass = isBack ? "is-turning-back" : isFront ? "is-settling" : "is-closing";
+  const settleMs = isBack
+    ? (isMobileMedia() ? 620 : 740)
+    : isFront
+      ? 540
+      : (isMobileMedia() ? 600 : 720);
+
+  // Swap from the flat View-Transition snapshot state to the identical 3D starting pose.
+  closingBook.classList.remove("closing", "closing-back");
+  closingBook.classList.add(prepareClass);
+  void closingBook.offsetWidth;
+
+  let raf1 = 0;
+  let settleTimer = 0;
+  let finished = false;
+  const watchTarget = closingBook.querySelector(".binding");
+
+  const cleanup = (restoreSpread = true) => {
+    if (raf1 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf1);
+    raf1 = 0;
+    if (finished) return;
+    finished = true;
+    clearTimeout(settleTimer);
+    watchTarget?.removeEventListener("transitionend", onTransitionEnd);
+    if (closeSettleCleanup === cleanup) closeSettleCleanup = null;
+    if (!closingBook.isConnected) return;
+    closingBook.classList.remove(prepareClass, activeClass);
+    if (isBack) closingBook.querySelector(".back-cover")?.remove();
+    if (restoreSpread && closingMedia.temporarySpread) {
+      resetBookVisualState(closingBook, true);
+    }
+  };
+
+  function onTransitionEnd(event) {
+    if (event.target === watchTarget && event.propertyName === "transform") {
+      cleanup(true);
+    }
+  }
+
+  closeSettleCleanup = cleanup;
+
+  raf1 = requestAnimationFrame(() => {
+    raf1 = 0;
+    if (finished || token !== navToken || !closingBook.isConnected) return;
+    closingBook.classList.add(activeClass);
+    closingBook.classList.remove(prepareClass);
+    watchTarget?.addEventListener("transitionend", onTransitionEnd);
+    settleTimer = setTimeout(() => cleanup(true), settleMs);
+  });
 }
 
 function routeFocusAfterNavigation() {
@@ -872,6 +1050,7 @@ export async function navigate(targetHref, options = {}) {
     mountRoute(nextRoute, {
       restoredState: options.restoredState,
       closingSlug: plan.closingSlug,
+      closingMedia: plan.closingMedia,
       initialSlide: options.initialSlide,
     });
     if (!options.popstate) saveHistorySnapshot();
@@ -880,6 +1059,9 @@ export async function navigate(targetHref, options = {}) {
 
   if (plan.mode === "none") {
     commitDOM();
+    if (plan.closingSlug && plan.closingMedia) {
+      playBookCloseAnimation(plan.closingSlug, plan.closingMedia, token);
+    }
     routeFocusAfterNavigation();
     return;
   }
@@ -902,13 +1084,8 @@ export async function navigate(targetHref, options = {}) {
     if (token !== navToken) return;
     clearTransitionNames();
     delete document.documentElement.dataset.vt;
-    if (plan.closingSlug) {
-      const closingBook = $(`#${plan.closingSlug} .open-book.closing`);
-      if (closingBook) {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => closingBook.classList.remove("closing"));
-        });
-      }
+    if (plan.closingSlug && plan.closingMedia) {
+      playBookCloseAnimation(plan.closingSlug, plan.closingMedia, token);
     }
     routeFocusAfterNavigation();
   });

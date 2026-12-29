@@ -399,7 +399,16 @@ test("nested module and font edits propagate content-hash versions up the entire
 });
 
 // Self-contained DOM + History + ViewTransition VM harness to execute real quiet/*.js modules in node:test.
-async function bootQuietApp({ initialUrl = "http://127.0.0.1:4180/", reverseAlbums = false, mutateCatalog = null, catalogSource = null, vtDuration = 140, heroIntervalMs = null } = {}) {
+async function bootQuietApp({
+  initialUrl = "http://127.0.0.1:4180/",
+  reverseAlbums = false,
+  mutateCatalog = null,
+  catalogSource = null,
+  vtDuration = 140,
+  heroIntervalMs = null,
+  reducedMotion = false,
+  viewTransitions = true,
+} = {}) {
   const VOID_TAGS = new Set(["img", "input", "br", "hr", "meta", "link", "path"]);
   const errors = [];
   const timers = new Set();
@@ -831,18 +840,20 @@ async function bootQuietApp({ initialUrl = "http://127.0.0.1:4180/", reverseAlbu
   doc.createElement = tag => new MiniElement(tag);
   doc.querySelector = sel => doc.documentElement.querySelector(sel);
   doc.querySelectorAll = sel => doc.documentElement.querySelectorAll(sel);
-  doc.startViewTransition = cb => {
-    let resolveFinished;
-    const finished = new Promise(r => { resolveFinished = r; });
-    let settled = false;
-    const finish = () => { if (!settled) { settled = true; resolveFinished(); } };
-    Promise.resolve().then(() => {
-      try { cb(); } catch (err) { errors.push(err); }
-      const id = setTimeout(finish, vtDuration);
-      timers.add(id);
-    });
-    return { finished, skipTransition: finish };
-  };
+  if (viewTransitions) {
+    doc.startViewTransition = cb => {
+      let resolveFinished;
+      const finished = new Promise(r => { resolveFinished = r; });
+      let settled = false;
+      const finish = () => { if (!settled) { settled = true; resolveFinished(); } };
+      Promise.resolve().then(() => {
+        try { cb(); } catch (err) { errors.push(err); }
+        const id = setTimeout(finish, vtDuration);
+        timers.add(id);
+      });
+      return { finished, skipTransition: finish };
+    };
+  }
 
   let curUrl = new URL(initialUrl);
   const historyStack = [{ url: curUrl.href, state: null }];
@@ -913,13 +924,18 @@ async function bootQuietApp({ initialUrl = "http://127.0.0.1:4180/", reverseAlbu
       win.scrollY = typeof arg === "object" ? Number(arg.top || 0) : Number(y || 0);
       win.dispatchEvent(new MiniEvent("scroll"));
     },
-    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    matchMedia: query => ({
+      matches: Boolean(reducedMotion && String(query).includes("prefers-reduced-motion")),
+      addEventListener() {},
+      removeEventListener() {},
+    }),
     getComputedStyle: () => ({ position: "static" }),
     requestAnimationFrame: fn => {
       const id = setTimeout(() => fn(performance.now()), 4);
       timers.add(id);
       return id;
     },
+    cancelAnimationFrame: id => { timers.delete(id); clearTimeout(id); },
     setTimeout: (fn, ms = 0) => {
       const id = setTimeout(() => {
         timers.delete(id);
@@ -1636,7 +1652,7 @@ test("standard albums/<slug>/album.json builds, versions, routes and renders wit
   }
 });
 
-test("turning past the last page of every album returns straight to the journeys selector without handoff", async () => {
+test("turning past the last page of every album closes the physical book onto its own journeys slot", async () => {
   for (const [slug, lastPage, hasBackCover, expectedStatus] of [
     ["scu", 34, false, "34 / 34"],
     ["japan", 54, true, "封底"],
@@ -1644,8 +1660,12 @@ test("turning past the last page of every album returns straight to the journeys
   ]) {
     const { win, doc, MiniEvent, wait, errors, cleanup } = await bootQuietApp({
       initialUrl: `http://127.0.0.1:4180/journeys/${slug}/view/#${lastPage + (slug === "scu" ? 1 : 0)}`,
+      vtDuration: 80,
     });
     try {
+      const album = win.__modules["catalog.js"].albums.find(item => item.slug === slug);
+      const lastPageSrc = album.pages[lastPage].src;
+      const heroSources = new Set(album.heroSlides.map(slide => slide.src));
       assert.equal(win.location.hash, `#${lastPage}`, `${slug} should clamp at its final page`);
       assert.equal(doc.querySelector(".status span")?.textContent, expectedStatus);
       assert.equal(doc.querySelectorAll(".covers button").length, hasBackCover ? 2 : 1);
@@ -1653,16 +1673,101 @@ test("turning past the last page of every album returns straight to the journeys
       if (slug === "scu") {
         assert.equal(doc.querySelectorAll(".numbers button").length, 34);
       }
+
+      const startTransition = doc.startViewTransition;
+      let capturedVt = null;
+      let capturedTargetTag = null;
+      let capturedTargetSrc = null;
+      let capturedBookClasses = null;
+      doc.startViewTransition = callback => {
+        capturedVt = doc.documentElement.dataset.vt;
+        return startTransition(() => {
+          callback();
+          const named = doc.querySelector("[style*='view-transition-name']");
+          capturedTargetTag = named?.className || null;
+          capturedTargetSrc = named?.src || null;
+          capturedBookClasses = doc.querySelector(`#${slug} .open-book`)?.className || "";
+        });
+      };
+
+      // Trigger forward turn twice rapidly; the second press must be ignored while closing.
       win.dispatchEvent(new MiniEvent("keydown", { key: "ArrowRight" }));
-      await wait(220);
+      win.dispatchEvent(new MiniEvent("keydown", { key: "ArrowRight" }));
+      await wait(120);
+
       assert.equal(doc.querySelector(".handoff"), null, `${slug} must not show a cross-album handoff`);
       assert.equal(win.location.pathname + win.location.hash, "/#journeys");
       assert.ok(doc.querySelector("#journeys"), `${slug} should return to the album selection stage`);
       assert.equal(win.scrollY, 900, `${slug} should land on the journeys stage rather than the hero top`);
+      assert.equal(doc.querySelector(".catalog-item.active")?.dataset.slug, slug, `${slug} should remain selected on journeys`);
+      assert.equal(doc.querySelector(".stage-book.active")?.id, slug);
+      assert.equal(capturedVt, "book-close", `${slug} should use the book-close view transition`);
+      assert.equal(capturedTargetSrc, lastPageSrc, `${slug} should morph the exact final page into the book`);
+
+      const bookEl = doc.querySelector(`#${slug} .open-book`);
+      if (hasBackCover) {
+        assert.match(capturedTargetTag, /\bback-cover\b/);
+        assert.match(capturedBookClasses, /\bclosing-back\b/);
+        assert.equal(bookEl.classList.contains("is-turning-back"), true, `${slug} should flip back-to-front after morphing`);
+        assert.equal(bookEl.querySelector(".back-cover")?.src, lastPageSrc);
+      } else {
+        assert.match(capturedTargetTag, /\binterior\b/);
+        assert.match(capturedBookClasses, /\bclosing\b/);
+        assert.equal(bookEl.classList.contains("is-closing"), true, `${slug} should fold its cover shut after morphing`);
+        assert.equal(bookEl.querySelector(".interior")?.src, lastPageSrc);
+        assert.equal(bookEl.querySelector(".leaf-spread")?.src, lastPageSrc);
+      }
+
+      // After the closing settle completes, temporary states and closing artwork are cleaned up.
+      await wait(780);
+      assert.equal(bookEl.classList.contains("is-closing"), false);
+      assert.equal(bookEl.classList.contains("is-turning-back"), false);
+      assert.equal(bookEl.querySelector(".back-cover"), null);
+      assert.ok(heroSources.has(bookEl.querySelector(".interior").src), `${slug} interior should restore to a landscape hero photo`);
+      assert.equal(bookEl.querySelector(".leaf-spread").src, bookEl.querySelector(".interior").src);
       assert.deepEqual(errors, []);
     } finally {
       cleanup();
     }
+  }
+});
+
+test("book-closing return keeps the finished album selected under reduced motion and without View Transitions", async () => {
+  const reducedApp = await bootQuietApp({
+    initialUrl: "http://127.0.0.1:4180/journeys/japan/view/#54",
+    reducedMotion: true,
+  });
+  try {
+    reducedApp.win.dispatchEvent(new reducedApp.MiniEvent("keydown", { key: "ArrowRight" }));
+    await reducedApp.wait(40);
+    assert.equal(reducedApp.win.location.pathname + reducedApp.win.location.hash, "/#journeys");
+    assert.equal(reducedApp.doc.querySelector(".catalog-item.active")?.dataset.slug, "japan");
+    assert.equal(reducedApp.doc.querySelector("#japan .open-book").className, "open-book");
+    assert.equal(reducedApp.doc.querySelector("#japan .back-cover"), null);
+    assert.deepEqual(reducedApp.errors, []);
+  } finally {
+    reducedApp.cleanup();
+  }
+
+  const noVtApp = await bootQuietApp({
+    initialUrl: "http://127.0.0.1:4180/journeys/scu/view/#34",
+    viewTransitions: false,
+  });
+  try {
+    const scu = noVtApp.win.__modules["catalog.js"].albums.find(item => item.slug === "scu");
+    const heroSources = new Set(scu.heroSlides.map(slide => slide.src));
+    noVtApp.win.dispatchEvent(new noVtApp.MiniEvent("keydown", { key: "ArrowRight" }));
+    await noVtApp.wait(30);
+    const bookEl = noVtApp.doc.querySelector("#scu .open-book");
+    assert.equal(noVtApp.doc.querySelector(".catalog-item.active")?.dataset.slug, "scu");
+    assert.equal(bookEl.classList.contains("is-closing"), true, "non-VT browsers still run the 3D cover-closing fold");
+    assert.equal(bookEl.querySelector(".leaf-spread").src, scu.pages[34].src);
+    await noVtApp.wait(760);
+    assert.equal(bookEl.classList.contains("is-closing"), false);
+    assert.ok(heroSources.has(bookEl.querySelector(".interior").src));
+    assert.deepEqual(noVtApp.errors, []);
+  } finally {
+    noVtApp.cleanup();
   }
 });
 

@@ -68,6 +68,7 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
   let idle;
   let scrubTimer;
   let preloadToken = 0;
+  let closingToJourneys = false;
   const max = last;
   const listenOpts = signal ? { signal } : undefined;
   const readHash = () => /^#\d+$/.test(location.hash) ? Math.min(last, Number(location.hash.slice(1))) : 0;
@@ -304,10 +305,29 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
     schedulePreloads(n, lastDirection, ready);
   }
 
+  function closeToJourneys() {
+    if (!isActiveView() || closingToJourneys) return;
+    closingToJourneys = true;
+    clearTimeout(scrubTimer);
+    closeOverlays();
+    touch.reset();
+    app.classList.remove("controls");
+    // Finish any in-flight spread slide so the book-close transition captures a centered page.
+    for (const child of [...canvas.children]) {
+      for (const animation of child.getAnimations()) {
+        if (typeof animation.finish === "function") animation.finish();
+        else animation.cancel();
+      }
+    }
+    Promise.resolve(navigate("/#journeys")).finally(() => {
+      if (isActiveView()) closingToJourneys = false;
+    });
+  }
+
   function step(direction, quick) {
-    if (!isActiveView()) return;
+    if (!isActiveView() || closingToJourneys) return;
     if (direction > 0 && page === max) {
-      navigate("/#journeys");
+      closeToJourneys();
     } else {
       draw(page + direction, quick, direction);
     }
@@ -326,6 +346,12 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
 
   app.addEventListener("click", event => {
     if (!isActiveView()) return;
+    const following = event.target.closest("a.following");
+    if (following && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      closeToJourneys();
+      return;
+    }
     const button = event.target.closest("button");
     if (inDrawer() && !event.target.closest(".panel")) {
       event.preventDefault();
