@@ -82,7 +82,7 @@ const placements = {
   windows: [[1344, 706, "vertical"]],
   stairs: [[1195, 295, "columns"]],
   walkway: [[173, 303, "vertical"]],
-  corridor: [[295, 370, "columns"]],
+  corridor: [[294, 330, "tricolumn"]],
   glass: ["below"],
   waterbird: [[1272, 656]],
   blossom: ["below"],
@@ -120,6 +120,29 @@ function caption(text, placement, image) {
         return Array.from(line, (ch, i) => ch === "，"
           ? type(ch, cx + 15, start + i * 44 - 12, 28, 0, ink)
           : type(ch, cx, start + i * 44, 30, 0, ink)).join("");
+      }).join("");
+    }
+    if (style === "tricolumn") {
+      // Read right to left in three descending columns, keeping pause marks compact.
+      const columns = text.split(/(?<=，)|(?<=、)(?=[^、]+$)/u);
+      const drops = [0, 86, 196];
+      return columns.map((line, column) => {
+        const cx = x + (1 - column) * 70;
+        const chars = Array.from(line);
+        let cy = y + (drops[column] ?? column * 98);
+        let last = cy;
+        return chars.map((ch, i) => {
+          if (ch === "，" || ch === "、") {
+            const isLast = i === chars.length - 1;
+            const markup = type(ch, cx + 15, last + (isLast ? 32 : 28), 28, 0, ink);
+            if (!isLast) cy += 16;
+            return markup;
+          }
+          const markup = type(ch, cx, cy, 30, 0, ink);
+          last = cy;
+          cy += 44;
+          return markup;
+        }).join("");
       }).join("");
     }
     return latin ? italic(text, x, y) : type(text, x, y, 29, 5, ink);
