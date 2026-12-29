@@ -7,6 +7,8 @@ const root = import.meta.dirname;
 const graded = join(root, "../../scu/已调色");
 const album = JSON.parse(readFileSync(join(root, "album.json"), "utf8"));
 const copy = JSON.parse(readFileSync(join(root, "copy.json"), "utf8"));
+const sources = JSON.parse(readFileSync(join(root, "sources.json"), "utf8"));
+const sourcePath = file => join(graded, sources[file] ?? file);
 const width = 1536;
 const height = 1024;
 
@@ -44,7 +46,7 @@ function overlay(markup, w = width) {
 const layouts = JSON.parse(readFileSync(join(root, "layouts.json"), "utf8"));
 
 async function place([file, x, y, boxWidth, boxHeight]) {
-  const { data, info } = await sharp(join(graded, file)).autoOrient()
+  const { data, info } = await sharp(sourcePath(file)).autoOrient()
     .resize(boxWidth, boxHeight, { fit: "inside" }).png().toBuffer({ resolveWithObject: true });
   return {
     input: data,
@@ -77,85 +79,44 @@ function chapterTitle(title) {
 }
 
 // Caption positions belong to the spread. Words stay keyed to the original photograph.
+// Only side captions run vertically. Other photos keep a centered caption below.
+// [rightmost baseline x, first baseline y, optional phrase lengths].
 const placements = {
-  books: [[281, 352, "columns"]],
-  windows: [[1344, 706, "vertical"]],
-  stairs: [[1195, 295, "columns"]],
-  walkway: [[173, 303, "vertical"]],
-  corridor: [[294, 330, "tricolumn"]],
-  glass: ["below"],
-  waterbird: [[1272, 656]],
-  blossom: ["below"],
-  jacaranda: ["below"],
-  highrise: [[1344, 325, "vertical"]],
-  cloud: ["below"],
-  ginkgo: ["chapter"],
-  railing: [null, "below"],
-  bridge: [null, "below"],
-  leaves: ["below"],
-  fallen: [[270, 623, "vertical"]],
-  sunlight: [[1344, 625, "vertical"]],
-  reflection: ["below"],
-  afterglow: [[1228, 571]],
-  lake: ["below"],
-  lamps: ["below"],
-  avenue: [[206, 702]],
+  books: [315, 304, [6]],
+  windows: [1344, 484],
+  stairs: [1229, 295, [8]],
+  walkway: [173, 396],
+  corridor: [364, 330, [4, 6]],
+  waterbird: [1272, 389],
+  highrise: [1344, 405],
+  fallen: [270, 364],
+  sunlight: [1344, 478],
 };
 
-function caption(text, placement, image) {
-  const { left, top, width: w, height: h } = image;
-  const latin = /^[a-z]+$/i.test(text);
-  const ink = "#e4ded1";
-  if (Array.isArray(placement)) {
-    const [x, y, style] = placement;
-    if (style === "vertical") {
-      return Array.from(text, (ch, i) => type(ch, x, y + i * 49, 31, 0, ink)).join("");
-    }
-    if (style === "columns") {
-      // Read down the right column first. Hang its comma high in the last cell.
-      const columns = text.split(/(?<=，)/u);
-      return columns.map((line, column) => {
-        const cx = x + (0.5 - column) * 68;
-        const start = y + column * 106;
-        return Array.from(line, (ch, i) => ch === "，"
-          ? type(ch, cx + 15, start + i * 44 - 12, 28, 0, ink)
-          : type(ch, cx, start + i * 44, 30, 0, ink)).join("");
-      }).join("");
-    }
-    if (style === "tricolumn") {
-      // Read right to left in three descending columns, keeping pause marks compact.
-      const columns = text.split(/(?<=，)|(?<=、)(?=[^、]+$)/u);
-      const drops = [0, 86, 196];
-      return columns.map((line, column) => {
-        const cx = x + (1 - column) * 70;
-        const chars = Array.from(line);
-        let cy = y + (drops[column] ?? column * 98);
-        let last = cy;
-        return chars.map((ch, i) => {
-          if (ch === "，" || ch === "、") {
-            const isLast = i === chars.length - 1;
-            const markup = type(ch, cx + 15, last + (isLast ? 32 : 28), 28, 0, ink);
-            if (!isLast) cy += 16;
-            return markup;
-          }
-          const markup = type(ch, cx, cy, 30, 0, ink);
-          last = cy;
-          cy += 44;
-          return markup;
-        }).join("");
-      }).join("");
-    }
-    return latin ? italic(text, x, y) : type(text, x, y, 29, 5, ink);
-  }
-  if (placement === "chapter") return type(text, 384, 871, 26, 2, ink);
-  const gap = height - top - h;
-  const y = top + h + Math.min(52, gap / 2) + 9;
-  const x = left + w / 2;
-  if (latin) return italic(text, x, y);
-  return type(text, x, y, 27, text.length > 15 ? 1 : 2, ink);
+function caption(text, placement) {
+  const [x, y, breaks = []] = placement;
+  const chars = Array.from(text);
+  const columns = breaks.map(length => chars.splice(0, length));
+  columns.push(chars);
+  return columns.map((column, index) => {
+    const cx = x - index * 68;
+    let cy = y + (columns.length === 3 ? [0, 86, 196][index] : index * 106);
+    return column.map(ch => {
+      const pause = "，、".includes(ch);
+      if (cy > height - 32) throw Error("Caption overflow: " + text);
+      const glyph = type(ch, cx + (pause ? 15 : 0), cy - (pause ? 12 : 0),
+        pause ? 28 : 30, 0, "#e4ded1");
+      cy += pause ? 16 : 44;
+      return glyph;
+    }).join("");
+  }).join("");
 }
 
-function italic(text, x, y) {
+function bottomCaption(text, image) {
+  const x = image.left + image.width / 2;
+  const bottom = image.top + image.height;
+  const y = bottom + Math.min(52, (height - bottom) / 2) + 9;
+  if (!/^[a-z]+$/i.test(text)) return type(text, x, y, 27, text.length > 15 ? 1 : 2, "#e4ded1");
   return `<text x="${x}" y="${y}" text-anchor="middle" font-family="Baskerville, serif"
     font-style="italic" font-size="35" letter-spacing="2" fill="#e4ded1">${escapeXml(text)}</text>`;
 }
@@ -227,8 +188,8 @@ async function render({ id, file, title }, w = width) {
     const source = layouts[id][index][0];
     const text = copy.captions[source];
     if (!text) continue;
-    const position = placements[id]?.[index] ?? "below";
-    const layer = overlay(caption(text, position, image));
+    const position = placements[id];
+    const layer = overlay(position ? caption(text, position) : bottomCaption(text, image));
     await checkCaption(layer, images, id);
     layers.push(layer);
   }
@@ -252,7 +213,7 @@ async function renderHero({ id, file }) {
   if (!source) throw new Error("Missing hero photo source for " + id);
   const full = join(root, file);
   mkdirSync(join(full, ".."), { recursive: true });
-  await sharp(join(graded, source)).autoOrient()
+  await sharp(sourcePath(source)).autoOrient()
     .resize({ width: 1920, withoutEnlargement: true })
     .webp({ quality: 90, effort: 6, smartSubsample: true })
     .toFile(full);

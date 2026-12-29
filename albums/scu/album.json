@@ -195,6 +195,11 @@
       "file": "spreads/lake.webp"
     },
     {
+      "id": "lake-canopy",
+      "title": "树影映晚霞",
+      "file": "spreads/lake-canopy.webp"
+    },
+    {
       "id": "lamps",
       "title": "路灯",
       "file": "spreads/lamps.webp"

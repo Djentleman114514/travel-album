@@ -11,7 +11,7 @@ const normalizePath = pathname => {
 
 export function viewer(book, { signal, navigate = url => location.assign(url) } = {}) {
   const count = book.count;
-  const manualHud = book.slug === "scu";
+  const manualHud = ["scu", "japan", "singapore"].includes(book.slug);
   const last = book.pages.length - 1;
   const hasBackCover = last > count;
   const viewerPath = book.path + "view/";
@@ -27,6 +27,7 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
   document.body.classList.add("reading");
   app.innerHTML = `<div class="glow" aria-hidden="true"><div></div><div></div></div>
     <div class="rail">${albumLink}<span>${book.title}</span>${menu}</div>
+    ${manualHud ? '<div class="page-count"></div>' : ""}
     <aside class="panel">
       <div class="tools">${albumLink}${gallery}${expand}<button class="close" aria-label="关闭侧栏">×</button></div>
       <div class="identity">
@@ -58,6 +59,13 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
   const canvas = $(".canvas");
   const sheet = $(".sheet");
   const slider = $(".progress input");
+  const pageCount = $(".page-count");
+  const status = $(".status span");
+
+  function showPageNumber(label) {
+    status.textContent = label;
+    if (pageCount) pageCount.textContent = label;
+  }
   const glowLayers = [...app.querySelectorAll(".glow > div")];
   const isActiveView = () => !signal?.aborted && canvas.isConnected;
   let glowSlot = 0;
@@ -147,12 +155,11 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
     const printed = page > 0 && page <= count;
     const label = printed ? pad(page) : "";
     const currentEl = $(".current");
-    const statusSpan = $(".status span");
     const statusEm = $(".status em");
     const trackFill = $(".track i");
-    if (!currentEl || !statusSpan || !trackFill) return;
+    if (!currentEl || !status || !trackFill) return;
     currentEl.innerHTML = `<span>${label}</span><em>${item.title}</em>`;
-    statusSpan.textContent = printed ? label + " / " + count : item.title;
+    showPageNumber(printed ? label + " / " + count : item.title);
     if (statusEm) statusEm.textContent = printed ? item.title : "";
     trackFill.style.width = Math.min(100, 100 * page / count) + "%";
     slider.value = Math.max(1, Math.min(page, count));
@@ -418,7 +425,7 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
     const target = Number(slider.value);
     const item = book.pages[target];
     if (item) {
-      $(".status span").textContent = pad(target) + " / " + count;
+      showPageNumber(pad(target) + " / " + count);
       const statusEm = $(".status em");
       if (statusEm) statusEm.textContent = item.title;
       $(".track i").style.width = Math.min(100, 100 * target / count) + "%";

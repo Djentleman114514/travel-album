@@ -117,9 +117,12 @@ export function saved(book) {
     if (Array.isArray(value?.seen)) {
       const count = book.count;
       const oldCount = value.count || 22;
-      if (book.slug === "scu" && count === 34 && [24, 25, 31].includes(oldCount)) {
-        // Map older 24-, 25-, and 31-spread editions onto the same spread IDs.
-        const added = new Set(["windows", "walkway", "avenue"]);
+      if (book.slug === "scu" && count === 35 && [24, 25, 31, 34].includes(oldCount)) {
+        // Exclude additions since the saved edition, preserving original spread IDs.
+        const added = new Set(["lake-canopy"]);
+        if (oldCount <= 31) {
+          for (const id of ["windows", "walkway", "avenue"]) added.add(id);
+        }
         if (oldCount <= 25) {
           for (const id of ["pottery", "keepsakes", "corridor", "highrise", "fallen", "afterglow"]) added.add(id);
         }

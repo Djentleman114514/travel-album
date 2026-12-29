@@ -1410,37 +1410,47 @@ test("regression #4: homepage hero auto-rotates original photos without captions
   }
 });
 
-test("SCU keeps the scrubber manual and omits its duplicate title, including during scrubbing", async () => {
-  const { win, doc, MiniEvent, wait, errors, cleanup } = await bootQuietApp({
-    initialUrl: "http://127.0.0.1:4180/journeys/scu/view/#10",
-  });
-  try {
-    const app = doc.querySelector("#app");
-    const canvas = doc.querySelector(".canvas");
-    assert.ok(doc.querySelector(".hud.manual"));
-    assert.equal(doc.querySelector(".status em"), null);
-    assert.equal(app.classList.contains("controls"), false);
-    for (const type of ["pointerdown", "pointerup"]) {
-      canvas.dispatchEvent(new MiniEvent(type, { pointerId: 1, pointerType: "mouse", clientX: 720, clientY: 420, button: 0 }));
+for (const [slug, count] of [["scu", 35], ["japan", 53], ["singapore", 23]]) {
+  test(`${slug} keeps the page counter in sync with the manual scrubber`, async () => {
+    const { win, doc, MiniEvent, click, wait, errors, cleanup } = await bootQuietApp({
+      initialUrl: `http://127.0.0.1:4180/journeys/${slug}/view/#10`,
+    });
+    try {
+      const app = doc.querySelector("#app");
+      const canvas = doc.querySelector(".canvas");
+      assert.ok(doc.querySelector(".hud.manual"));
+      const counter = doc.querySelector(".page-count");
+      assert.equal(counter.textContent, `10 / ${count}`);
+      assert.equal(doc.querySelector(".status em"), null);
+      assert.equal(app.classList.contains("controls"), false);
+      for (const type of ["pointerdown", "pointerup"]) {
+        canvas.dispatchEvent(new MiniEvent(type, { pointerId: 1, pointerType: "mouse", clientX: 720, clientY: 420, button: 0 }));
+      }
+      await wait(300);
+      assert.equal(app.classList.contains("controls"), true);
+      const slider = doc.querySelector(".progress input");
+      slider.value = "12";
+      slider.oninput();
+      assert.equal(counter.textContent, `12 / ${count}`);
+      slider.onchange();
+      assert.equal(win.location.hash, "#12");
+      assert.equal(app.classList.contains("controls"), false);
+      win.dispatchEvent(new MiniEvent("keydown", { key: "ArrowRight" }));
+      win.dispatchEvent(new MiniEvent("pointermove", { pointerType: "mouse" }));
+      assert.equal(app.classList.contains("controls"), false);
+      assert.equal(doc.querySelector(".status span").textContent, `13 / ${count}`);
+      assert.equal(counter.textContent, `13 / ${count}`);
+      const album = win.__modules["catalog.js"].albums.find(item => item.slug === slug);
+      assert.equal(slider.getAttribute("aria-valuetext"), album.pages[13].title);
+      click(doc.querySelector(".rail .menu"));
+      click(doc.querySelector(".covers button"));
+      assert.equal(counter.textContent, "封面");
+      assert.deepEqual(errors, []);
+    } finally {
+      cleanup();
     }
-    await wait(300);
-    assert.equal(app.classList.contains("controls"), true);
-    const slider = doc.querySelector(".progress input");
-    slider.value = "12";
-    slider.oninput();
-    slider.onchange();
-    assert.equal(win.location.hash, "#12");
-    assert.equal(app.classList.contains("controls"), false);
-    win.dispatchEvent(new MiniEvent("keydown", { key: "ArrowRight" }));
-    win.dispatchEvent(new MiniEvent("pointermove", { pointerType: "mouse" }));
-    assert.equal(app.classList.contains("controls"), false);
-    assert.equal(doc.querySelector(".status span").textContent, "13 / 34");
-    assert.equal(slider.getAttribute("aria-valuetext"), "车轮与墙角");
-    assert.deepEqual(errors, []);
-  } finally {
-    cleanup();
-  }
-});
+  });
+}
 
 test("SCU preserves previous five-chapter samples' reading positions and leaves inserted spreads unread", async () => {
   const { win, cleanup } = await bootQuietApp();
@@ -1458,13 +1468,16 @@ test("SCU preserves previous five-chapter samples' reading positions and leaves 
       "tilt", "waterbird", "blossom", "speaker", "clock", "jacaranda", "cloud", "ginkgo",
       "railing", "bridge", "leaves", "rooftops", "sunlight", "reflection", "lake", "lamps", "closing",
     ];
-    for (const ids of [sample31, sample25, sample25.filter(id => id !== "waterbird")]) {
+    assert.deepEqual(Array.from(book.pages.slice(31), page => page.id),
+      ["lake", "lake-canopy", "lamps", "avenue", "closing"]);
+    const sample34 = book.pages.slice(1).filter(page => page.id !== "lake-canopy").map(page => page.id);
+    for (const ids of [Array.from(sample34), sample31, sample25, sample25.filter(id => id !== "waterbird")]) {
       const count = ids.length;
       const seen = ids.map((_, i) => i + 1);
       for (let position = 0; position <= count + 1; position++) {
         win.localStorage.setItem("scu-reading", JSON.stringify({ count, position, seen }));
         const record = saved(book);
-        assert.equal(record.count, 34);
+        assert.equal(record.count, 35);
         if (position > 0 && position <= count) {
           assert.equal(book.pages[record.position].id, ids[position - 1]);
         } else {
@@ -1475,7 +1488,7 @@ test("SCU preserves previous five-chapter samples' reading positions and leaves 
       }
     }
     win.localStorage.setItem("scu-reading", JSON.stringify({ count: 34, position: 35, seen: [1, 34] }));
-    assert.equal(saved(book).position, 34, "saved back-cover position clamps to the final spread once back cover is removed");
+    assert.equal(saved(book).position, 35, "saved back-cover position clamps to the final spread once back cover is removed");
   } finally {
     cleanup();
   }
@@ -1660,7 +1673,7 @@ test("standard albums/<slug>/album.json builds, versions, routes and renders wit
 
 test("turning past the last page of every album closes the physical book onto its own journeys slot", async () => {
   for (const [slug, lastPage, hasBackCover, expectedStatus] of [
-    ["scu", 34, false, "34 / 34"],
+    ["scu", 35, false, "35 / 35"],
     ["japan", 54, true, "封底"],
     ["singapore", 24, true, "封底"],
   ]) {
@@ -1674,10 +1687,11 @@ test("turning past the last page of every album closes the physical book onto it
       const heroSources = new Set(album.heroSlides.map(slide => slide.src));
       assert.equal(win.location.hash, `#${lastPage}`, `${slug} should clamp at its final page`);
       assert.equal(doc.querySelector(".status span")?.textContent, expectedStatus);
+      assert.equal(doc.querySelector(".page-count").textContent, expectedStatus);
       assert.equal(doc.querySelectorAll(".covers button").length, hasBackCover ? 2 : 1);
       assert.equal(doc.querySelector(".panel .following")?.getAttribute("href"), "/#journeys");
       if (slug === "scu") {
-        assert.equal(doc.querySelectorAll(".numbers button").length, 34);
+        assert.equal(doc.querySelectorAll(".numbers button").length, 35);
       }
 
       const startTransition = doc.startViewTransition;
@@ -1756,7 +1770,7 @@ test("book-closing return keeps the finished album selected under reduced motion
   }
 
   const noVtApp = await bootQuietApp({
-    initialUrl: "http://127.0.0.1:4180/journeys/scu/view/#34",
+    initialUrl: "http://127.0.0.1:4180/journeys/scu/view/#35",
     viewTransitions: false,
   });
   try {
@@ -1767,7 +1781,7 @@ test("book-closing return keeps the finished album selected under reduced motion
     const bookEl = noVtApp.doc.querySelector("#scu .open-book");
     assert.equal(noVtApp.doc.querySelector(".catalog-item.active")?.dataset.slug, "scu");
     assert.equal(bookEl.classList.contains("is-closing"), true, "non-VT browsers still run the 3D cover-closing fold");
-    assert.equal(bookEl.querySelector(".leaf-spread").src, scu.pages[34].src);
+    assert.equal(bookEl.querySelector(".leaf-spread").src, scu.pages[35].src);
     await noVtApp.wait(760);
     assert.equal(bookEl.classList.contains("is-closing"), false);
     assert.ok(heroSources.has(bookEl.querySelector(".interior").src));
@@ -1790,6 +1804,7 @@ test("viewer directory drawer stays collapsed by default across desktop viewport
     const stage = doc.querySelector(".stage");
     assert.equal(app.classList.contains("drawer"), false, "drawer must start closed");
     assert.equal(stage.inert, false);
+    assert.equal(doc.querySelector(".page-count").textContent, "05 / 35");
     click(doc.querySelector(".rail .menu"));
     assert.equal(app.classList.contains("drawer"), true, "clicking menu opens drawer");
     assert.equal(stage.inert, true);
@@ -1824,8 +1839,8 @@ test("album intros use SCU life for SCU and omit year and spread count across al
       assert.equal(doc.querySelector(".next-journey")?.getAttribute("href"), "/#journeys");
       assert.doesNotMatch(doc.querySelector(".next-journey")?.textContent || "", /Next journey/i);
       if (slug === "scu") {
-        assert.equal(doc.querySelectorAll("#contents .tile").length, 34);
-        assert.ok(doc.querySelector("#spread-34"));
+        assert.equal(doc.querySelectorAll("#contents .tile").length, 35);
+        assert.ok(doc.querySelector("#spread-35"));
       }
       assert.deepEqual(errors, []);
     } finally {
