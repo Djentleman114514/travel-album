@@ -359,8 +359,8 @@ test("nested module and font edits propagate content-hash versions up the entire
     const gesturesVerB = await extract(siteB, "quiet/viewer.js", /from "\.\/gestures\.js\?v=([0-9a-f]{8})"/);
     assert.notEqual(gesturesVerA, gesturesVerB, "viewer.js must reference updated gestures.js hash");
 
-    const viewerVerA = await extract(siteA, "quiet/main.js", /from "\.\/viewer\.js\?v=([0-9a-f]{8})"/);
-    const viewerVerB = await extract(siteB, "quiet/main.js", /from "\.\/viewer\.js\?v=([0-9a-f]{8})"/);
+    const viewerVerA = await extract(siteA, "quiet/main.js", /(?:from "|import\(")\.\/viewer\.js\?v=([0-9a-f]{8})"/);
+    const viewerVerB = await extract(siteB, "quiet/main.js", /(?:from "|import\(")\.\/viewer\.js\?v=([0-9a-f]{8})"/);
     assert.notEqual(viewerVerA, viewerVerB, "main.js must reference updated viewer.js hash");
 
     for (const htmlRel of ["index.html", "about/index.html", "journeys/index.html"]) {
@@ -973,10 +973,15 @@ async function bootQuietApp({
 
   function wrapEsm(code, modName) {
     const exported = [];
-    let transformed = code.replace(
-      /import\s*\{([^}]+)\}\s*from\s*"\.\/([^"?]+\.js)(?:\?v=[0-9a-f]+)?"\s*;?/g,
-      (_, names, dep) => `const { ${names.replace(/\s+as\s+/g, ": ")} } = __modules["${dep}"];`,
-    );
+    let transformed = code
+      .replace(
+        /import\s*\{([^}]+)\}\s*from\s*"\.\/([^"?]+\.js)(?:\?v=[0-9a-f]+)?"\s*;?/g,
+        (_, names, dep) => `const { ${names.replace(/\s+as\s+/g, ": ")} } = __modules["${dep}"];`,
+      )
+      .replace(
+        /import\(\s*"\.\/([^"?]+\.js)(?:\?v=[0-9a-f]+)?"\s*\)/g,
+        (_, dep) => `Promise.resolve(__modules["${dep}"])`,
+      );
     transformed = transformed
       .replace(/export\s+async\s+function\s+([\w$]+)/g, (_, name) => { exported.push(name); return `async function ${name}`; })
       .replace(/export\s+function\s+([\w$]+)/g, (_, name) => { exported.push(name); return `function ${name}`; })
@@ -1005,6 +1010,7 @@ async function bootQuietApp({
   for (const [name, src] of scripts) {
     runInNewContext(wrapEsm(src, name), win, { filename: name });
   }
+  await new Promise(resolve => setImmediate(resolve));
 
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const click = el => {
@@ -1834,6 +1840,83 @@ test("album intros use SCU life for SCU and omit year and spread count across al
     const aboutText = doc.querySelector(".about")?.textContent || "";
     assert.match(aboutText, /四川大学《SCU life》。/);
     assert.doesNotMatch(aboutText, /摄影样册|《SCU life》，/);
+    assert.deepEqual(errors, []);
+  } finally {
+    cleanup();
+  }
+});
+
+test("first-screen resource optimizations prune CJK fonts, preload random heroes, lazy-load viewer and tier media", async () => {
+  // 1. Pruned Noto Serif SC CSS & non-blocking font stylesheet + display font preload + SVG favicon
+  const notoCss = await readFile(built("quiet/fonts/noto-serif-sc.css"), "utf8");
+  assert.ok(Buffer.byteLength(notoCss, "utf8") < 16384, `expected pruned noto-serif-sc.css < 16KB, got ${Buffer.byteLength(notoCss, "utf8")}B`);
+  assert.doesNotMatch(notoCss, /-(cyrillic|latin-ext|vietnamese|extra)-/, "unused scripts and 3.4MB extra slice must be pruned");
+
+  const homeHtml = await readFile(built("index.html"), "utf8");
+  assert.match(homeHtml, /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,/);
+  assert.match(homeHtml, /<link rel="preload" href="\/quiet\/fonts\/files\/instrument-serif-latin-400-italic\.[0-9a-f]{8}\.woff2" as="font" type="font\/woff2" crossorigin>/);
+  assert.match(homeHtml, /<link rel="stylesheet" href="\/quiet\/fonts\/noto-serif-sc\.css\?v=[0-9a-f]{8}" media="print" onload="this\.media='all'">/);
+
+  // 2. Route-specific modulepreload, viewer CSS lazy loading, and inline hero preload script
+  assert.doesNotMatch(homeHtml, /\/quiet\/viewer\.css/, "homepage HTML must not block on viewer.css");
+  assert.doesNotMatch(homeHtml, /modulepreload" href="\/quiet\/(viewer|gestures)\.js/, "homepage HTML must not preload viewer modules");
+  assert.match(homeHtml, /modulepreload" href="\/quiet\/catalog\.js\?v=[0-9a-f]{8}"/);
+  assert.match(homeHtml, /modulepreload" href="\/quiet\/shared\.js\?v=[0-9a-f]{8}"/);
+  assert.match(homeHtml, /window\.__QUIET_HERO__=/, "homepage HTML must inline early random hero preloader");
+
+  const aboutHtml = await readFile(built("about/index.html"), "utf8");
+  assert.doesNotMatch(aboutHtml, /window\.__QUIET_HERO__=|\/quiet\/viewer\.css/);
+
+  const scuIntroHtml = await readFile(built("journeys/scu/index.html"), "utf8");
+  assert.match(scuIntroHtml, /window\.__QUIET_HERO__=/, "album intro HTML must inline early random hero preloader");
+  assert.doesNotMatch(scuIntroHtml, /\/quiet\/viewer\.css/);
+
+  const scuViewerHtml = await readFile(built("journeys/scu/view/index.html"), "utf8");
+  assert.match(scuViewerHtml, /\/quiet\/viewer\.css\?v=[0-9a-f]{8}/, "direct viewer route keeps static viewer.css");
+  assert.match(scuViewerHtml, /modulepreload" href="\/quiet\/viewer\.js\?v=[0-9a-f]{8}"/);
+  assert.match(scuViewerHtml, /modulepreload" href="\/quiet\/gestures\.js\?v=[0-9a-f]{8}"/);
+  assert.doesNotMatch(scuViewerHtml, /window\.__QUIET_HERO__=/);
+
+  // 3. Mid-tier 1440w hero variants & Vercel edge/immutable headers
+  const { albums, heroSlides } = await import("./site/quiet/catalog.js");
+  assert.ok(heroSlides.every(slide => slide.mid && slide.mid.startsWith("/art/hero-") && slide.mid.includes("-w.")));
+  for (const slide of [heroSlides[0], albums[0].heroSlides[0]]) {
+    const fullBytes = await readFile(built(slide.src));
+    const midBytes = await readFile(built(slide.mid));
+    const midMeta = await sharp(midBytes).metadata();
+    assert.equal(midMeta.width, 1440);
+    assert.ok(midBytes.length < fullBytes.length * 0.88, `1440w mid hero should be smaller than 1920w original for ${slide.id}`);
+  }
+
+  const vercel = JSON.parse(await readFile(new URL("vercel.json", import.meta.url), "utf8"));
+  const homeHeader = vercel.headers.find(rule => rule.source === "/")?.headers.find(h => h.key === "Cache-Control")?.value || "";
+  assert.match(homeHeader, /max-age=0/);
+  assert.match(homeHeader, /s-maxage=\d+/);
+  assert.match(homeHeader, /stale-while-revalidate=\d+/);
+  const legacyArtHeader = vercel.headers.find(rule => rule.source.includes("japan-book-art-edition"))?.headers.find(h => h.key === "Cache-Control")?.value || "";
+  assert.match(legacyArtHeader, /max-age=31536000,\s*immutable/);
+
+  // 4. Inline __QUIET_HERO__ handoff & offscreen lazy images / low-priority hidden book spreads
+  const targetSlide = heroSlides[4];
+  const { win, doc, errors, cleanup } = await bootQuietApp({
+    initialUrl: "http://127.0.0.1:4180/",
+    mutateCatalog: () => {
+      window.__QUIET_HERO__ = { key: "last-hero-photo", id: "japan-coastal-tram", src: "" };
+    },
+  });
+  try {
+    const firstHero = doc.querySelector(".hero .slides img");
+    assert.equal(firstHero?.src, targetSlide.src, "main.js must adopt the exact hero image preloaded in <head>");
+    assert.equal(win.__QUIET_HERO__, undefined, "preloaded hero token must be consumed once");
+    for (const hiddenBookImg of doc.querySelectorAll(".open-book .interior, .open-book .leaf-spread")) {
+      assert.equal(hiddenBookImg.getAttribute("fetchpriority"), "low");
+    }
+
+    await win.__modules["main.js"].navigate("http://127.0.0.1:4180/journeys/japan/");
+    const nextJourneyBg = doc.querySelector(".next-journey .next-journey-bg");
+    assert.ok(nextJourneyBg, ".next-journey should render a lazy-loaded backdrop image");
+    assert.equal(nextJourneyBg.getAttribute("loading"), "lazy");
+    assert.equal(doc.querySelector(".next-journey")?.getAttribute("style"), null);
     assert.deepEqual(errors, []);
   } finally {
     cleanup();

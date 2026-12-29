@@ -1,9 +1,48 @@
 import { albums, heroSlides } from "./catalog.js";
 import {
   $, app, arrow, compactMedia, contents, isDecoded, isMobileMedia,
-  mediaSrc, pad, predecode, reduced, saved, volume,
+  mediaSrc, mediumMedia, pad, predecode, reduced, saved, volume,
 } from "./shared.js";
-import { viewer } from "./viewer.js";
+
+const VIEWER_CSS_HREF = "/quiet/viewer.css";
+let viewerFn = null;
+let viewerLoadPromise = null;
+
+function ensureViewerStyles() {
+  if (!document.head || document.querySelector('link[href*="/quiet/viewer.css"]')) {
+    return Promise.resolve();
+  }
+  return new Promise(resolve => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = VIEWER_CSS_HREF;
+    const done = () => {
+      clearTimeout(fallback);
+      resolve();
+    };
+    const fallback = setTimeout(done, 1500);
+    link.onload = done;
+    link.onerror = done;
+    document.head.append(link);
+  });
+}
+
+function ensureViewer() {
+  if (viewerFn) return Promise.resolve(viewerFn);
+  if (!viewerLoadPromise) {
+    viewerLoadPromise = Promise.all([
+      import("./viewer.js"),
+      ensureViewerStyles(),
+    ]).then(([mod]) => {
+      viewerFn = mod.viewer;
+      return viewerFn;
+    }).catch(err => {
+      viewerLoadPromise = null;
+      throw err;
+    });
+  }
+  return viewerLoadPromise;
+}
 
 export const HERO_INTERVAL_MS = 5500;
 
@@ -46,12 +85,20 @@ function startHeroSlideshow({
   onShow = null,
 }) {
   if (!slides.length || !container) return;
+  const preloaded = !initialSlide && window.__QUIET_HERO__
+    && window.__QUIET_HERO__.key === (storageKey || "")
+    ? window.__QUIET_HERO__
+    : null;
+  if (preloaded) delete window.__QUIET_HERO__;
+  const seedSlide = initialSlide
+    || (preloaded && slides.find(slide => (slide.id ? slide.id === preloaded.id : mediaSrc(slide) === preloaded.src)))
+    || null;
   const previousId = storageKey ? readStorage(storageKey) : null;
   let upcoming = shuffleSlides(slides, previousId);
-  if (initialSlide) {
-    const matched = slides.find(slide => slide.id === initialSlide.id) || initialSlide;
+  if (seedSlide) {
+    const matched = slides.find(slide => slide.id === seedSlide.id) || seedSlide;
     upcoming = slides.length > 1
-      ? [matched, ...shuffleSlides(slides.filter(slide => slide.id !== matched.id), matched.id)]
+      ? [matched, ...shuffleSlides(slides.filter(slide => slide !== matched && slide.id !== matched.id), matched.id)]
       : [matched];
   }
 
@@ -95,8 +142,6 @@ function startHeroSlideshow({
         schedule();
         return;
       }
-    } else {
-      predecode(src, "high");
     }
     const previous = [...container.querySelectorAll("img")];
     container.append(img);
@@ -338,10 +383,10 @@ function home(route, { signal, restoredState, closingSlug, closingMedia } = {}) 
       ${albums.map((album, i) => `<div class="stage-book${i === active ? " active" : ""}" id="${album.slug}" data-index="${i}"${i === active ? "" : " inert"}>
         <a class="open-book${closingClassFor(album.slug)}" href="${album.path}" data-slug="${album.slug}" aria-label="翻开${album.zh}相册">
           <div class="binding">
-            <img class="interior" data-role="interior" alt="" decoding="async">
+            <img class="interior" data-role="interior" alt="" decoding="async" fetchpriority="low">
             <div class="leaf" aria-hidden="true">
               <img class="cover" data-role="cover" alt="${album.subtitle}" decoding="async">
-              <div class="leaf-inner"><img class="leaf-spread" data-role="leaf-spread" alt="" decoding="async"></div>
+              <div class="leaf-inner"><img class="leaf-spread" data-role="leaf-spread" alt="" decoding="async" fetchpriority="low"></div>
             </div>${closingSlug === album.slug && closingMedia?.kind === "back-cover" && closingMedia.src ? `\n            <img class="back-cover" data-role="back-cover" src="${closingMedia.src}" alt="" decoding="async">` : ""}
           </div>
           <span>翻开 ${arrow()}</span>
@@ -372,8 +417,8 @@ function home(route, { signal, restoredState, closingSlug, closingMedia } = {}) 
 
   function warmAlbum(album) {
     if (!album) return;
-    predecode(mediaSrc(album.activeIntroSlide || album.introImage));
-    predecode(mediaSrc(album.pages[0]));
+    predecode(mediaSrc(album.activeIntroSlide || album.introImage), "low");
+    predecode(mediaSrc(album.pages[0]), "low");
   }
 
   // Defer loading non-selected albums until the user hovers, swipes, or opens that album.
@@ -407,11 +452,13 @@ function home(route, { signal, restoredState, closingSlug, closingMedia } = {}) 
     if (decode) warmAlbum(album);
   }
 
-  compactMedia.addEventListener("change", () => {
+  const refreshHydrated = () => {
     for (const [i, bookWrap] of stageBooks.entries()) {
       if (bookWrap.dataset.hydrated === "1") hydrateAlbum(i, i === active);
     }
-  }, { signal });
+  };
+  compactMedia.addEventListener("change", refreshHydrated, { signal });
+  mediumMedia.addEventListener("change", refreshHydrated, { signal });
 
   function syncTabScroll(button) {
     if (!button || catalogList.scrollWidth <= catalogList.clientWidth) return;
@@ -648,7 +695,7 @@ function albumPage(route, { signal, restoredState, initialSlide } = {}) {
   <section id="contents"><div class="heading"><h1>Contents</h1><small>01 — ${pad(book.count)}</small></div>
     ${contents(book)}
   </section>
-  <a class="next-journey" href="${journeysHref}" style="background-image:url('${backBackdrop}')">
+  <a class="next-journey" href="${journeysHref}">${backBackdrop ? `\n    <img class="next-journey-bg" src="${backBackdrop}" alt="" loading="lazy" decoding="async">` : ""}
     <small>All journeys</small>
     <span>Journeys</span> 旅程 ${arrow()}
   </a>${footer}`;
@@ -658,9 +705,10 @@ function albumPage(route, { signal, restoredState, initialSlide } = {}) {
     tile?.classList.add("selected");
   }
 
-  // Pre-warm cover, first spread, and resume target while user reads the album intro.
+  // Pre-warm viewer bundle, cover, first spread, and resume target while user reads the album intro.
   const warmTimer = setTimeout(() => {
     if (signal.aborted) return;
+    ensureViewer().catch(() => {});
     predecode(mediaSrc(book.pages[0]), "low");
     if (book.pages[1]) predecode(mediaSrc(book.pages[1]), "low");
     if (position > 0 && book.pages[position]) predecode(mediaSrc(book.pages[position]), "low");
@@ -757,7 +805,7 @@ function mountRoute(route, options = {}) {
   if (route.kind === "viewer") {
     setAlbumTheme(route.book);
     currentStageSlug = route.book.slug;
-    viewer(route.book, { signal, navigate });
+    viewerFn(route.book, { signal, navigate });
   } else if (route.kind === "album") {
     albumPage(route, { signal, restoredState: options.restoredState, initialSlide: options.initialSlide });
   } else if (route.kind === "about") {
@@ -1024,6 +1072,10 @@ export async function navigate(targetHref, options = {}) {
   // Interrupting an in-flight transition via history Back/Forward must sync DOM & URL immediately.
   if (options.popstate && wasTransitioning) {
     cancelActiveTransition();
+    if (nextRoute.kind === "viewer" && !viewerFn) {
+      await ensureViewer();
+      if (token !== navToken) return;
+    }
     mountRoute(nextRoute, { restoredState: options.restoredState });
     routeFocusAfterNavigation();
     return;
@@ -1031,9 +1083,14 @@ export async function navigate(targetHref, options = {}) {
 
   cancelActiveTransition(options.sourceBookLink);
   const plan = resolveTransitionPlan(currentRoute, nextRoute, options);
+  const viewerReady = nextRoute.kind === "viewer" && !viewerFn ? ensureViewer() : null;
 
   if (!options.popstate && plan.prewarmUrl && !isDecoded(plan.prewarmUrl)) {
     await Promise.race([predecode(plan.prewarmUrl, "high"), sleep(160)]);
+    if (token !== navToken) return;
+  }
+  if (viewerReady) {
+    await viewerReady;
     if (token !== navToken) return;
   }
 
@@ -1112,5 +1169,14 @@ addEventListener("scroll", () => {
   scrollSaveTimer = setTimeout(() => saveHistorySnapshot(), 150);
 }, { passive: true });
 
-mountRoute(currentRoute);
-saveHistorySnapshot();
+if (currentRoute?.kind === "viewer") {
+  const bootToken = navToken;
+  ensureViewer().then(() => {
+    if (bootToken !== navToken) return;
+    mountRoute(currentRoute);
+    saveHistorySnapshot();
+  });
+} else {
+  mountRoute(currentRoute);
+  saveHistorySnapshot();
+}

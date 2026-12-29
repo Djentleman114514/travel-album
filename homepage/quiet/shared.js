@@ -1,8 +1,13 @@
 export const pad = n => String(n).padStart(2, "0");
 export const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-export const compactMedia = matchMedia("(max-width: 700px) and (pointer: coarse), (max-height: 540px) and (pointer: coarse)");
+export const compactMedia = matchMedia("(max-width: 700px), (max-height: 540px) and (pointer: coarse)");
+export const mediumMedia = matchMedia("(max-width: 1500px) and (max-resolution: 1.5dppx), (max-width: 1500px) and (-webkit-max-device-pixel-ratio: 1.5)");
 export const isMobileMedia = () => compactMedia.matches;
-export const mediaSrc = page => (page && ((compactMedia.matches && page.mobile) || page.src)) || "";
+export const mediaSrc = page => (page && (
+  (compactMedia.matches && page.mobile)
+  || (mediumMedia.matches && page.mid)
+  || page.src
+)) || "";
 export const app = document.querySelector("#app");
 export const $ = selector => document.querySelector(selector);
 export const volume = book => "Vol. " + pad(book.number);

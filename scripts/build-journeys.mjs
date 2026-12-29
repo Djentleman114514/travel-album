@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { runInNewContext } from "node:vm";
 import sharp from "sharp";
@@ -62,12 +62,19 @@ async function publishHeroAsset(site, rootDir, relPath, id, album, label) {
   const desktop = cleanWebp
     ? bytes
     : await sharp(bytes).webp({ quality: 90, effort: 6 }).toBuffer();
-  const mobile = await sharp(desktop).resize({ height: 640 }).webp({ quality: 88, effort: 6 }).toBuffer();
+  const [midBuffer, mobileBuffer] = await Promise.all([
+    sharp(desktop).resize({ width: 1440, withoutEnlargement: true }).webp({ quality: 82, effort: 6 }).toBuffer(),
+    sharp(desktop).resize({ height: 640 }).webp({ quality: 88, effort: 6 }).toBuffer(),
+  ]);
+  const mid = midBuffer.length < desktop.length * 0.88
+    ? writeHashedArt(site, `hero-${id}-w`, midBuffer)
+    : undefined;
   return {
     id,
     album,
     src: writeHashedArt(site, "hero-" + id, desktop),
-    mobile: writeHashedArt(site, `hero-${id}-m`, mobile),
+    ...(mid ? { mid } : {}),
+    mobile: writeHashedArt(site, `hero-${id}-m`, mobileBuffer),
   };
 }
 
@@ -232,9 +239,109 @@ export function discoverAlbums(root) {
   return sortJourneys(entries.map(entry => entry.book)).map(book => bySlug.get(book.slug));
 }
 
+function parseUnicodeRanges(rangeText) {
+  const ranges = [];
+  for (const token of rangeText.split(",")) {
+    const cleaned = token.trim().replace(/^U\+/i, "");
+    if (!cleaned) continue;
+    if (cleaned.includes("-")) {
+      const [start, end] = cleaned.split("-").map(hex => Number.parseInt(hex, 16));
+      if (Number.isFinite(start) && Number.isFinite(end)) ranges.push([start, end]);
+    } else {
+      const code = Number.parseInt(cleaned, 16);
+      if (Number.isFinite(code)) ranges.push([code, code]);
+    }
+  }
+  return ranges;
+}
+
+function formatUnicodeRanges(codes) {
+  const sorted = [...codes].sort((a, b) => a - b);
+  const parts = [];
+  for (let i = 0; i < sorted.length;) {
+    const start = sorted[i];
+    let end = start;
+    while (i + 1 < sorted.length && sorted[i + 1] === end + 1) {
+      end = sorted[++i];
+    }
+    parts.push(start === end
+      ? `U+${start.toString(16).toUpperCase()}`
+      : `U+${start.toString(16).toUpperCase()}-${end.toString(16).toUpperCase()}`);
+    i++;
+  }
+  return parts.join(", ");
+}
+
+function collectUsedNonAscii(root, site) {
+  const chunks = [];
+  const addFile = file => {
+    if (existsSync(file)) chunks.push(readFileSync(file, "utf8"));
+  };
+  addFile(join(site, "index.html"));
+  addFile(join(root, "homepage/index.html"));
+  addFile(join(root, "homepage/books.js"));
+  const quietDir = join(site, "quiet");
+  if (existsSync(quietDir)) {
+    for (const name of readdirSync(quietDir)) {
+      if (name.endsWith(".js") || name.endsWith(".css")) addFile(join(quietDir, name));
+    }
+  }
+  const codes = new Set();
+  for (const ch of chunks.join("\n")) {
+    const cp = ch.codePointAt(0);
+    if (cp > 0x7f) codes.add(cp);
+  }
+  return codes;
+}
+
+function pruneNotoSerifCss(css, usedNonAscii) {
+  if (!usedNonAscii.size) return css;
+  const blocks = css.match(/@font-face\s*\{[^}]+\}/g);
+  if (!blocks?.length) return css;
+
+  const parsed = blocks.map(block => {
+    const fileMatch = block.match(/url\(\.\/(files\/[^)]+)\)/);
+    const rangeMatch = block.match(/unicode-range:\s*([^;]+);/);
+    const file = fileMatch?.[1] || "";
+    const skip = file.includes("-cyrillic-") || file.includes("-latin-ext-") || file.includes("-vietnamese-");
+    const isLatin = file.includes("-latin-600-");
+    return {
+      block,
+      skip,
+      isLatin,
+      ranges: !skip && !isLatin && rangeMatch ? parseUnicodeRanges(rangeMatch[1]) : [],
+      claimed: [],
+    };
+  });
+
+  const remaining = new Set(usedNonAscii);
+  for (let i = parsed.length - 1; i >= 0 && remaining.size > 0; i--) {
+    const entry = parsed[i];
+    if (entry.skip || entry.isLatin || !entry.ranges.length) continue;
+    for (const cp of [...remaining]) {
+      if (entry.ranges.some(([start, end]) => cp >= start && cp <= end)) {
+        entry.claimed.push(cp);
+        remaining.delete(cp);
+      }
+    }
+  }
+
+  return parsed
+    .filter(entry => !entry.skip && (entry.isLatin || entry.claimed.length > 0))
+    .map(entry => entry.isLatin
+      ? entry.block
+      : entry.block.replace(/unicode-range:\s*[^;]+;/, `unicode-range: ${formatUnicodeRanges(entry.claimed)};`))
+    .join("\n\n");
+}
+
 export function fonts(root, site) {
   const target = join(site, "quiet/fonts");
-  mkdirSync(join(target, "files"), { recursive: true });
+  const filesDir = join(target, "files");
+  mkdirSync(filesDir, { recursive: true });
+  for (const existing of readdirSync(filesDir)) {
+    if (existing.endsWith(".woff2")) rmSync(join(filesDir, existing), { force: true });
+  }
+  const usedNonAscii = collectUsedNonAscii(root, site);
   for (const [family, styles] of [
     ["instrument-serif", ["latin-400", "latin-400-italic"]],
     ["inter-tight", ["latin-500"]],
@@ -242,6 +349,9 @@ export function fonts(root, site) {
   ]) {
     const source = join(root, "node_modules/@fontsource", family);
     let css = styles.map(style => readFileSync(join(source, style + ".css"), "utf8")).join("\n");
+    if (family === "noto-serif-sc") {
+      css = pruneNotoSerifCss(css, usedNonAscii);
+    }
     const rewritten = new Map();
     for (const [, file] of css.matchAll(/url\(\.\/(files\/[^)]+)\)/g)) {
       if (rewritten.has(file)) continue;
@@ -320,8 +430,16 @@ async function pagesFor(book, source, site) {
   return pages;
 }
 
+function renderHeroPreloadScript({ key, skipHash, slides }) {
+  if (!slides?.length) return "";
+  const data = JSON.stringify(slides);
+  const keyLit = JSON.stringify(key || "");
+  const skipLit = JSON.stringify(skipHash || "");
+  return `<script>(()=>{if(${skipLit}&&new RegExp(${skipLit}).test(location.hash))return;const s=${data},k=${keyLit};let p=null;if(k)try{p=sessionStorage.getItem(k)}catch{}const a=s.length>1&&p?s.filter(x=>x[0]!==p):s,c=(a.length?a:s)[Math.random()*(a.length||s.length)|0];if(!c)return;const m=matchMedia("(max-width: 700px), (max-height: 540px) and (pointer: coarse)").matches,w=!m&&matchMedia("(max-width: 1500px) and (max-resolution: 1.5dppx), (max-width: 1500px) and (-webkit-max-device-pixel-ratio: 1.5)").matches,u=(m&&c[2])||(w&&c[3])||c[1],l=document.createElement("link");l.rel="preload";l.as="image";l.type="image/webp";l.fetchPriority="high";l.href=u;document.head.append(l);window.__QUIET_HERO__={key:k,id:c[0],src:u}})();</script>`;
+}
+
 // Compute hashes bottom-up from leaf modules to entry HTML so nested edits invalidate every ancestor.
-export function versionQuietBundle(site, routes) {
+export function versionQuietBundle(site, routes, routeMeta = {}) {
   const quietDir = join(site, "quiet");
   const jsFiles = new Set(readdirSync(quietDir).filter(name => name.endsWith(".js")));
   const cssHashes = new Map();
@@ -333,7 +451,9 @@ export function versionQuietBundle(site, routes) {
 
   const jsHashes = new Map();
   const visiting = new Set();
-  const importPattern = /from\s+"\.\/([^"?]+\.js)(?:\?v=[0-9a-f]+)?"/g;
+  const staticImportPattern = /from\s+"\.\/([^"?]+\.js)(?:\?v=[0-9a-f]+)?"/g;
+  const dynamicImportPattern = /import\(\s*"\.\/([^"?]+\.js)(?:\?v=[0-9a-f]+)?"\s*\)/g;
+  const quietCssRefPattern = /"\/quiet\/([a-z-]+\.css)(?:\?v=[0-9a-f]+)?"/g;
 
   function finalizeJs(name) {
     if (jsHashes.has(name)) return jsHashes.get(name);
@@ -341,11 +461,18 @@ export function versionQuietBundle(site, routes) {
     visiting.add(name);
     const file = join(quietDir, name);
     const source = readFileSync(file, "utf8");
-    for (const [, dep] of source.matchAll(importPattern)) {
-      if (jsFiles.has(dep)) finalizeJs(dep);
+    for (const pattern of [staticImportPattern, dynamicImportPattern]) {
+      for (const [, dep] of source.matchAll(pattern)) {
+        if (jsFiles.has(dep)) finalizeJs(dep);
+      }
     }
-    const updated = source.replace(importPattern, (match, dep) =>
-      jsHashes.has(dep) ? `from "./${dep}?v=${jsHashes.get(dep)}"` : match);
+    const updated = source
+      .replace(staticImportPattern, (match, dep) =>
+        jsHashes.has(dep) ? `from "./${dep}?v=${jsHashes.get(dep)}"` : match)
+      .replace(dynamicImportPattern, (match, dep) =>
+        jsHashes.has(dep) ? `import("./${dep}?v=${jsHashes.get(dep)}")` : match)
+      .replace(quietCssRefPattern, (match, cssName) =>
+        cssHashes.has(cssName) ? `"/quiet/${cssName}?v=${cssHashes.get(cssName)}"` : match);
     if (updated !== source) writeFileSync(file, updated);
     const finalHash = hashBytes(Buffer.from(updated, "utf8"));
     visiting.delete(name);
@@ -356,43 +483,86 @@ export function versionQuietBundle(site, routes) {
   for (const name of jsFiles) finalizeJs(name);
 
   const fontHashes = new Map();
+  const fontFilesDir = join(quietDir, "fonts/files");
+  const italicDisplayFont = existsSync(fontFilesDir)
+    ? readdirSync(fontFilesDir).find(name => name.startsWith("instrument-serif-latin-400-italic.") && name.endsWith(".woff2"))
+    : null;
   for (const name of readdirSync(join(quietDir, "fonts"))) {
     if (name.endsWith(".css")) {
       fontHashes.set(name, hashBytes(readFileSync(join(quietDir, "fonts", name))));
     }
   }
 
-  const html = readFileSync(join(site, "index.html"), "utf8")
+  let baseHtml = readFileSync(join(site, "index.html"), "utf8")
     .replace(/\/quiet\/([a-z-]+\.(?:css|js))(?:\?v=[0-9a-f]+)?/g, (match, name) => {
       const h = jsHashes.get(name) || cssHashes.get(name);
       return h ? `/quiet/${name}?v=${h}` : match;
     })
     .replace(/\/quiet\/fonts\/([a-z-]+\.css)(?:\?v=[0-9a-f]+)?/g, (match, name) =>
-      fontHashes.has(name) ? `/quiet/fonts/${name}?v=${fontHashes.get(name)}` : match);
+      fontHashes.has(name) ? `/quiet/fonts/${name}?v=${fontHashes.get(name)}` : match)
+    .replace(/<link rel="preload" href="\/quiet\/fonts\/files\/instrument-serif-latin-400-italic\.[^"]+" as="font" type="font\/woff2" crossorigin>\n\s*/g, "")
+    .replace(/<link rel="stylesheet" href="\/quiet\/viewer\.css[^"]*">\n\s*/g, "")
+    .replace(/<link rel="modulepreload" href="\/quiet\/[^"]+">\n\s*/g, "")
+    .replace(/<script>\(\(\)=>\{if\(.*?window\.__QUIET_HERO__=.*?\}\)\(\);<\/script>\n\s*/g, "");
 
-  writeFileSync(join(site, "index.html"), html);
+  if (italicDisplayFont) {
+    baseHtml = baseHtml.replace(
+      /(<link rel="stylesheet" href="\/quiet\/fonts\/instrument-serif\.css[^"]*">)/,
+      `<link rel="preload" href="/quiet/fonts/files/${italicDisplayFont}" as="font" type="font/woff2" crossorigin>\n    $1`,
+    );
+  }
+
+  const renderRouteHtml = routeKey => {
+    const meta = routeMeta[routeKey] || {};
+    let html = baseHtml;
+    if (meta.viewerCss && cssHashes.has("viewer.css")) {
+      html = html.replace(
+        /(<link rel="stylesheet" href="\/quiet\/site\.css[^"]*">)/,
+        `$1\n    <link rel="stylesheet" href="/quiet/viewer.css?v=${cssHashes.get("viewer.css")}">`,
+      );
+    }
+    const preloadModules = meta.modules || ["catalog.js", "shared.js"];
+    const moduleTags = preloadModules
+      .filter(mod => jsHashes.has(mod))
+      .map(mod => `<link rel="modulepreload" href="/quiet/${mod}?v=${jsHashes.get(mod)}">`)
+      .join("\n    ");
+    const heroScript = meta.heroPreload ? renderHeroPreloadScript(meta.heroPreload) : "";
+    const extras = [moduleTags, heroScript].filter(Boolean).join("\n    ");
+    return extras
+      ? html.replace(/(<script type="module" src="\/quiet\/main\.js[^"]*"><\/script>)/, `${extras}\n    $1`)
+      : html;
+  };
+
+  writeFileSync(join(site, "index.html"), renderRouteHtml(""));
   for (const route of routes) {
     mkdirSync(join(site, route), { recursive: true });
-    writeFileSync(join(site, route, "index.html"), html);
+    writeFileSync(join(site, route, "index.html"), renderRouteHtml(route));
   }
 }
 
 export async function buildJourneys(root, site) {
-  fonts(root, site);
   mkdirSync(join(site, "art"), { recursive: true });
   const entries = discoverAlbums(root);
   const heroSlides = await Promise.all(heroPhotos.map(async ({ id, album }) => {
     const bytes = readFileSync(join(root, "homepage/hero", id + ".webp"));
-    const mobileBuffer = await sharp(bytes).resize({ height: 640 }).webp({ quality: 88, effort: 6 }).toBuffer();
+    const [midBuffer, mobileBuffer] = await Promise.all([
+      sharp(bytes).resize({ width: 1440, withoutEnlargement: true }).webp({ quality: 82, effort: 6 }).toBuffer(),
+      sharp(bytes).resize({ height: 640 }).webp({ quality: 88, effort: 6 }).toBuffer(),
+    ]);
+    const mid = midBuffer.length < bytes.length * 0.88
+      ? writeHashedArt(site, `hero-${id}-w`, midBuffer)
+      : undefined;
     return {
       id,
       album,
       src: writeHashedArt(site, "hero-" + id, bytes),
+      ...(mid ? { mid } : {}),
       mobile: writeHashedArt(site, `hero-${id}-m`, mobileBuffer),
     };
   }));
   const albums = [];
   const routes = ["about", "journeys"];
+  const routeMeta = {};
   for (const { book, source } of entries) {
     const pages = await pagesFor(book, source, site);
     const feature = pages.findIndex(page => page.id === book.feature);
@@ -424,6 +594,19 @@ export async function buildJourneys(root, site) {
       subtitle: source.edition.title,
       count,
     });
+    const introSlides = albumHeroSlides.length ? albumHeroSlides : [pages[feature]];
+    routeMeta[path] = {
+      modules: ["catalog.js", "shared.js"],
+      heroPreload: {
+        key: introSlides.length > 1 ? `last-hero-photo-${book.slug}` : "",
+        skipHash: "^#(contents|spread-\\d+)$",
+        slides: introSlides.map(s => [s.id || "", s.src, s.mobile || s.src, s.mid || s.src]),
+      },
+    };
+    routeMeta[path + "view"] = {
+      viewerCss: true,
+      modules: ["catalog.js", "shared.js", "viewer.js", "gestures.js"],
+    };
     routes.push(path, path + "view");
     // Old bookmarks lead straight to the shared viewer.
     if (source.base) {
@@ -439,9 +622,19 @@ export async function buildJourneys(root, site) {
   const id = new URLSearchParams(location.search).get("book");
   location.replace(albums.get(id) || "/#journeys");
 </script>\n`);
+  const homeSlides = heroSlides.length ? heroSlides : albums.map(a => a.pages[a.feature]);
+  routeMeta[""] = {
+    modules: ["catalog.js", "shared.js"],
+    heroPreload: {
+      key: "last-hero-photo",
+      skipHash: `^#(journeys|${albums.map(a => a.slug).join("|")})$`,
+      slides: homeSlides.map(s => [s.id || "", s.src, s.mobile || s.src, s.mid || s.src]),
+    },
+  };
   writeFileSync(
     join(site, "quiet/catalog.js"),
     `export const albums = ${JSON.stringify(albums)};\nexport const heroSlides = ${JSON.stringify(heroSlides)};\n`,
   );
-  versionQuietBundle(site, routes);
+  fonts(root, site);
+  versionQuietBundle(site, routes, routeMeta);
 }

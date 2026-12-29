@@ -20,7 +20,7 @@ npm run dev
 
 《川大路二段》翻页时默认隐藏进度条。点击画面中央可以显示或隐藏进度条，手机上轻点画面即可。底栏保留页码，跨页标题可在目录和侧栏查看。其他两本画册沿用原有操作。
 
-`albums/scu/copy.json` 保存作者原文，照片文字按文件名匹配。改动后先运行 `node albums/scu/compose.mjs --copy-only`，再构建站点。当前版本已通过根目录构建、30 项测试、照片四边检查和发布图比对。
+`albums/scu/copy.json` 保存作者原文，照片文字按文件名匹配。改动后先运行 `node albums/scu/compose.mjs --copy-only`，再构建站点。当前版本已通过根目录构建、31 项测试、照片四边检查和发布图比对。
 
 ## 观看
 
@@ -33,7 +33,7 @@ npm run dev
 ## 素材和构建
 
 - `homepage/books.js` 定义历史画册（日本、新加坡）及首页轮播原片列表 `heroPhotos`。`homepage/quiet/` 包含首页、相册空间、关于页和观看器。
-- `scripts/build-journeys.mjs` 负责构建全部画册：保留日本与新加坡的历史源映射，同时自动发现 `albums/<slug>/album.json` 定义的新画册，生成目录缩略图、移动端图、内容哈希路径及各路由静态入口。原片目录不随站点发布。
+- `scripts/build-journeys.mjs` 负责构建全部画册：保留日本与新加坡的历史源映射，同时自动发现 `albums/<slug>/album.json` 定义的新画册，生成目录缩略图、移动端图、`1440w` 中尺寸 Hero 图、按需裁剪的 `Noto Serif SC` 字体分片、内容哈希路径及路由级预加载静态入口（阅读器样式与脚本在非阅读器路由按需懒加载）。原片目录不随站点发布。
 - `build-site.mjs` 负责组装站点。整站只在根目录构建。不要手工修改 `site/`。旧工作区和私人素材不参与构建。
 - 在仓库根目录执行下列命令完成验证。Vercel 按根目录的 `vercel.json` 发布 `site/`。
 
