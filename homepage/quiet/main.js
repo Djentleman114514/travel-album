@@ -1,7 +1,7 @@
 import { albums, heroSlides } from "./catalog.js";
 import {
   $, app, arrow, compactMedia, contents, isDecoded, isMobileMedia,
-  mediaSrc, mediumMedia, pad, predecode, reduced, saved, volume,
+  mediaSrc, mediumMedia, pad, predecode, reduced, saved, spring, volume,
 } from "./shared.js";
 
 const VIEWER_CSS_HREF = "/quiet/viewer.css";
@@ -324,6 +324,20 @@ function observeNav(signal) {
   addEventListener("scroll", update, { passive: true, signal });
 }
 
+let titlePlayed = false;
+function signature() {
+  const title = "Fragments 拾零";
+  const [latin, chinese] = title.split(" ");
+  let delay = 0;
+  const letters = text => Array.from(text, char =>
+    `<span aria-hidden="true" style="animation-delay:${55 * delay++}ms">${char === " " ? "&nbsp;" : char}</span>`).join("");
+  const enter = !titlePlayed && !reduced.matches;
+  titlePlayed = true;
+  return `<h1 class="signature${enter ? " enter" : ""}" aria-label="${title}">
+    <b>${letters(latin)}</b>${letters(" ")}<strong>${letters(chinese)}</strong>
+  </h1>`;
+}
+
 function home(route, { signal, restoredState, closingSlug, closingMedia } = {}) {
   document.title = "Fragments · 拾零";
   setAlbumTheme(null);
@@ -356,10 +370,7 @@ function home(route, { signal, restoredState, closingSlug, closingMedia } = {}) 
 
   app.innerHTML = `${header}<section class="hero">
     <div class="slides"></div>
-    <div class="signature">
-      <div>拾零</div>
-      <h1>Fragments</h1>
-    </div>
+    ${signature()}
     ${scrollCue(journeysHref)}
   </section>
   <section id="journeys" class="journeys-stage" style="--accent:${initialAlbum.accent}" aria-label="旅程画册">
@@ -369,6 +380,7 @@ function home(route, { signal, restoredState, closingSlug, closingMedia } = {}) 
     <div class="stage-directory">
       <small class="stage-eyebrow">Journeys &nbsp; · &nbsp; 01 — ${pad(albums.length)}</small>
       <div class="catalog-list" role="tablist" aria-label="选择旅程">
+        <i class="tab-line" aria-hidden="true"></i>
         ${albums.map((album, i) => `<button type="button" role="tab" class="catalog-item${i === active ? " active" : ""}" data-index="${i}" data-slug="${album.slug}" aria-selected="${i === active}" aria-controls="${album.slug}">
           <span class="index-num">${pad(album.number)}</span>
           <span class="index-title">${album.title}</span>
@@ -401,6 +413,14 @@ function home(route, { signal, restoredState, closingSlug, closingMedia } = {}) 
     </div>
   </section>${footer}`;
 
+  const heading = $(".signature.enter");
+  if (heading && document.fonts) {
+    reduced.addEventListener("change", () => heading.classList.remove("enter"), { once: true, signal });
+    const start = () => heading.classList.remove("waiting");
+    heading.classList.add("waiting");
+    document.fonts.load('italic 400 1em "Instrument Serif"').then(start, start);
+  }
+
   const journeysEl = $("#journeys");
   const catalogList = $(".catalog-list");
   const catalogButtons = [...journeysEl.querySelectorAll(".catalog-item")];
@@ -408,6 +428,19 @@ function home(route, { signal, restoredState, closingSlug, closingMedia } = {}) 
   const stageBooks = [...journeysEl.querySelectorAll(".stage-book")];
   const stageDots = [...journeysEl.querySelectorAll(".stage-dots i")];
   const stageDetail = $(".stage-detail");
+  const line = $(".tab-line");
+  const moveX = spring(170, 22, x => line.style.setProperty("--x", x + "px"), signal);
+  const moveY = spring(170, 22, y => line.style.setProperty("--y", y + "px"), signal);
+  function alignLine(snap) {
+    const button = catalogButtons[active];
+    const num = button.querySelector(".index-num");
+    moveX(button.offsetLeft + num.offsetLeft, snap);
+    moveY(button.offsetTop + num.offsetTop + num.offsetHeight, snap);
+  }
+  alignLine(true);
+  const sizes = new ResizeObserver(() => alignLine());
+  for (const el of [catalogList, ...catalogButtons]) sizes.observe(el);
+  signal.addEventListener("abort", () => sizes.disconnect());
 
   for (const album of albums) {
     if (closingSlug !== album.slug || closingMedia?.temporarySpread) {
@@ -484,6 +517,7 @@ function home(route, { signal, restoredState, closingSlug, closingMedia } = {}) 
     catalogButtons[prevIndex]?.setAttribute("aria-selected", "false");
     catalogButtons[active]?.classList.add("active");
     catalogButtons[active]?.setAttribute("aria-selected", "true");
+    alignLine();
     syncTabScroll(catalogButtons[active]);
 
     stageDots[prevIndex]?.classList.remove("active");

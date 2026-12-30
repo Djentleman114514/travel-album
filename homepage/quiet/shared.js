@@ -1,5 +1,43 @@
 export const pad = n => String(n).padStart(2, "0");
 export const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+
+// Retarget the same moving mass, including its velocity, on every input.
+export function spring(stiffness, damping, paint, signal) {
+  let x, target, last, frame, velocity = 0;
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    frame = null;
+    velocity = 0;
+  };
+  signal?.addEventListener("abort", stop);
+  function tick(now) {
+    let dt = Math.min((now - last) / 1000, .064);
+    last = now;
+    while (dt > 0) {
+      const step = Math.min(dt, 1 / 120);
+      velocity += (stiffness * (target - x) - damping * velocity) * step;
+      x += velocity * step;
+      dt -= step;
+    }
+    if (reduced.matches || (Math.abs(target - x) < .001 && Math.abs(velocity) < .01)) {
+      stop();
+      x = target;
+    } else frame = requestAnimationFrame(tick);
+    paint(x);
+  }
+  return (next, snap = false) => {
+    target = next;
+    if (x === undefined || snap || reduced.matches) {
+      stop();
+      x = next;
+      paint(x);
+    } else if (!frame && x !== target) {
+      last = performance.now();
+      frame = requestAnimationFrame(tick);
+    }
+  };
+}
+
 export const compactMedia = matchMedia("(max-width: 700px), (max-height: 540px) and (pointer: coarse)");
 export const mediumMedia = matchMedia("(max-width: 1500px) and (max-resolution: 1.5dppx), (max-width: 1500px) and (-webkit-max-device-pixel-ratio: 1.5)");
 export const isMobileMedia = () => compactMedia.matches;
@@ -154,11 +192,12 @@ export function saved(book) {
   return { seen: [], position: 0 };
 }
 
-export function contents(book, modal = false) {
-  return `<div class="tiles">${book.pages.slice(1, book.count + 1).map(({ title, thumb }, i) => {
-    const n = i + 1;
-    const item = modal ? "button" : "a";
-    const target = modal ? `data-to="${n}"` : `id="spread-${n}" href="${book.path}view/#${n}"`;
+export function contents(book, chapter) {
+  const { start = 1, end = book.count } = chapter ?? {};
+  return `<div class="tiles">${book.pages.slice(start, end + 1).map(({ title, thumb }, i) => {
+    const n = start + i;
+    const item = chapter ? "button" : "a";
+    const target = chapter ? `data-to="${n}" style="--order:${i}"` : `id="spread-${n}" href="${book.path}view/#${n}"`;
     return `<${item} class="tile" ${target}>
       <span><img width="540" height="360" src="${thumb}" alt="" loading="lazy" decoding="async"></span>
       <span><small>${pad(n)}</small><em>${title}</em></span>

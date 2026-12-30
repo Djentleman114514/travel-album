@@ -59,17 +59,28 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
   content: ""; z-index: -1;
   background: linear-gradient(#090908a8, #09090844 35%, #09090844 60%, #090908be);
 }
-.signature { text-align: center; position: relative; padding: 55px 0; }
+.signature { display: flex; flex-direction: column-reverse; align-items: center; text-align: center; position: relative; padding: 55px 0; }
 .signature::before {
   content: ""; position: absolute; inset: -34% -42%; z-index: -1; pointer-events: none;
   background: radial-gradient(ellipse 50% 44%, rgb(11 11 10 / .56) 14%, rgb(11 11 10 / .26) 52%, transparent 78%);
 }
-.signature div {
-  display: flex; align-items: center; justify-content: center; gap: 1em;
+.signature strong {
+  display: flex; align-items: center; justify-content: center; font-weight: 600;
   font-size: clamp(13px, 1.1vw, 20px); letter-spacing: .38em; padding-left: .38em;
 }
-.signature div::before, .signature div::after { content: ""; width: 28px; height: 1px; background: currentColor; opacity: .6; }
-.signature h1 { font: italic 400 clamp(70px, 10.6vw, 184px)/1.08 var(--serif); letter-spacing: -.035em; margin: .05em 0 .22em; }
+.signature strong::before, .signature strong::after { content: ""; width: 28px; height: 1px; background: currentColor; opacity: .6; }
+.signature strong::before { margin-right: 1em; }
+.signature strong::after { margin-left: 1em; }
+.signature > span { position: absolute; }
+.signature span { display: inline-block; }
+@media (prefers-reduced-motion: no-preference) {
+  .signature.enter span { animation: letter-in 950ms cubic-bezier(.22,1,.36,1) backwards; }
+  .signature.waiting span { animation-play-state: paused; }
+}
+@keyframes letter-in {
+  from { opacity: 0; filter: blur(10px); transform: translateY(16px); }
+}
+.signature b { white-space: nowrap; font: italic 400 clamp(70px, 10.6vw, 184px)/1.08 var(--serif); letter-spacing: -.035em; margin: .05em 0 .22em; }
 .ordinal { display: flex; align-items: center; gap: 16px; font: 400 22px var(--serif); }
 .ordinal i { width: 26px; height: 1px; background: var(--muted); }
 .scroll { position: absolute; left: 50%; bottom: max(5svh, 26px); transform: translateX(-50%); display: grid; justify-items: center; gap: 12px; font-size: 10px; }
@@ -154,6 +165,7 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
 }
 .stage-eyebrow { color: #eeeae2bf; margin-bottom: clamp(16px, 2.4svh, 28px); }
 .catalog-list {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -164,7 +176,12 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
   width: 100%;
 }
 .catalog-list::-webkit-scrollbar { display: none; }
+.tab-line {
+  position: absolute; top: 3px; left: 10px; width: 16px; height: 2px;
+  background: var(--accent); transform: translate(var(--x), var(--y)); pointer-events: none;
+}
 .catalog-item {
+  position: relative;
   display: flex;
   align-items: baseline;
   gap: clamp(16px, 1.8vw, 28px);
@@ -348,7 +365,7 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
 }
 @media (hover: hover) {
   .open-book:not(.opening, .closing, .closing-fold, .is-closing, .closing-back, .closing-back-turn, .is-turning-back, .closing-front, .is-settling):hover .binding {
-    transform: translate3d(0, -11px, 0) rotateY(9deg) rotateX(2deg);
+    transform: translate3d(0, -4px, 0) rotateY(9deg) rotateX(2deg);
   }
   .open-book:not(.opening, .closing, .closing-fold, .is-closing, .closing-back, .closing-back-turn, .is-turning-back, .closing-front, .is-settling):hover .leaf {
     transform: rotateY(-13deg);
@@ -520,7 +537,7 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
 @media (max-width: 700px) and (orientation: portrait) {
   .topbar { height: 74px; }
   .hero .scroll { bottom: max(3svh, 18px); }
-  .signature h1 { font-size: 18vw; }
+  .signature b { font-size: 18vw; }
 
   .journeys-stage {
     grid-template-columns: 1fr;
@@ -552,6 +569,7 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
   .catalog-item.active {
     transform: none;
   }
+  .tab-line { left: 0; width: 11px; }
   .index-num { min-width: 0; font-size: clamp(11px, 3vw, 14px); }
   .index-title { font-size: clamp(17px, 6vw - 1px, 36px); }
   .stage-detail { margin-top: 2px; }
@@ -594,7 +612,7 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
 }
 @media (max-height: 530px) and (orientation: landscape) {
   .topbar, .topbar.solid { height: 54px; }
-  .signature h1 { font-size: 18svh; }
+  .signature b { font-size: 18svh; }
   .hero .scroll { bottom: 14px; }
   .journeys-stage { padding: 58px 6vw 28px; gap: 4vw; }
   .stage-eyebrow { margin-bottom: 6px; }
@@ -619,5 +637,5 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
     animation: none !important;
     transition: none !important;
   }
-  .slides img, .hero, .album-hero, .journeys-stage { animation: fade .2s both !important; }
+  .slides img, .album-hero, .journeys-stage { animation: fade .2s both !important; }
 }

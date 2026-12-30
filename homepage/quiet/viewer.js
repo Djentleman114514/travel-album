@@ -1,6 +1,6 @@
 import {
   $, app, arrow, compactMedia, contents, expandIcon, getDecodedClone,
-  gridIcon, isMobileMedia, mediaSrc, pad, predecode, reduced, saved, saveReading, volume,
+  gridIcon, isMobileMedia, mediaSrc, pad, predecode, reduced, saved, saveReading, spring, volume,
 } from "./shared.js";
 import { gestures } from "./gestures.js";
 
@@ -9,9 +9,67 @@ const normalizePath = pathname => {
   return stripped.endsWith("/") ? stripped : stripped + "/";
 };
 
+// Follow the published section breaks by ID, independent of spread numbering.
+function chapterIndex(book) {
+  const chapters = [];
+  const special = book.pages.find(p => p.id === "yn01")?.title;
+  const singaporeStarts = ["s02", "s06", "s08a", "s09", "s13"];
+  for (let n = 1; n <= book.count; n++) {
+    const { id, title } = book.pages[n];
+    let name;
+    if (book.slug === "japan") {
+      name = special && /^yn\d+$/.test(id) ? special : book.subtitle;
+      if (name === chapters.at(-1)?.name) continue;
+    } else if ((book.slug === "singapore" && singaporeStarts.includes(id))
+      || / · /.test(title) || ["dedication", "introduction", "closing"].includes(id)) {
+      name = title;
+    } else if (n > 1) continue;
+    if (chapters.length) chapters.at(-1).end = n - 1;
+    chapters.push({ name: name || book.subtitle || book.title, start: n, end: book.count });
+  }
+  return chapters;
+}
+
+// Three copies let each reel cross 9/0 in the direction of the whole number.
+function pageReels(counter, count, signal) {
+  const column = "0123456789".repeat(3).split("").join("\n");
+  const digits = Array.from(pad(count), () => `<i><b>${column}</b></i>`).join("");
+  const transform = position => `translateY(${-position}em)`;
+  let previous;
+  const stop = () => counter.getAnimations({ subtree: true }).forEach(a => a.cancel());
+  reduced.addEventListener("change", stop, { signal });
+  return (n, title) => {
+    const printed = n > 0 && n <= count;
+    counter.setAttribute("aria-label", printed ? `第 ${n} 跨，共 ${count} 跨` : title);
+    if (!printed) {
+      previous = undefined;
+      counter.textContent = title;
+      return;
+    }
+    if (n === previous) return;
+    if (previous === undefined) counter.innerHTML = `<span aria-hidden="true">${digits} / ${count}</span>`;
+    const value = String(n).padStart(pad(count).length, "0");
+    for (const [i, reel] of counter.querySelectorAll("b").entries()) {
+      const target = 10 + Number(value[i]);
+      const start = Number(reel.dataset.position);
+      if (target === start) continue;
+      reel.dataset.position = target;
+      reel.style.transform = transform(target);
+      if (previous === undefined || reduced.matches) continue;
+      const direction = Math.sign(n - previous);
+      const steps = ((target - start) * direction + 10) % 10;
+      reel.getAnimations().forEach(a => a.cancel());
+      reel.animate([{ transform: transform(target - direction * steps) }, { transform: transform(target) }],
+        { duration: 650, easing: "cubic-bezier(.22,1.2,.36,1)" });
+    }
+    previous = n;
+  };
+}
+
 export function viewer(book, { signal, navigate = url => location.assign(url) } = {}) {
   const count = book.count;
-  const manualHud = ["scu", "japan", "singapore"].includes(book.slug);
+  const chapters = chapterIndex(book);
+  const chapterAt = n => chapters.find(c => n <= c.end) || chapters.at(-1);
   const last = book.pages.length - 1;
   const hasBackCover = last > count;
   const viewerPath = book.path + "view/";
@@ -20,14 +78,14 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
   const numbers = book.pages.slice(1, count + 1).map((item, i) =>
     `<button data-to="${i + 1}" title="${item.title}">${pad(i + 1)}</button>`).join("");
   const albumLink = `<a class="return label" href="${book.path}" aria-label="返回相册首页">${arrow("left")}<span>Back</span></a>`;
-  const gallery = `<button class="grid-open" aria-label="全部跨页 (G)">${gridIcon}</button>`;
+  const gallery = `<button class="grid-open" aria-label="索引 (G)" aria-haspopup="dialog">${gridIcon}</button>`;
   const expand = `<button class="expand" aria-label="沉浸模式 (F)">${expandIcon}</button>`;
   const menu = '<button class="menu" aria-label="打开侧栏 (I)">☰</button>';
   document.title = book.title + " · " + book.subtitle;
   document.body.classList.add("reading");
   app.innerHTML = `<div class="glow" aria-hidden="true"><div></div><div></div></div>
     <div class="rail">${albumLink}<span>${book.title}</span>${menu}</div>
-    ${manualHud ? '<div class="page-count"></div>' : ""}
+    <div class="page-count" role="img"></div>
     <aside class="panel">
       <div class="tools">${albumLink}${gallery}${expand}<button class="close" aria-label="关闭侧栏">×</button></div>
       <div class="identity">
@@ -43,8 +101,9 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
     <section class="stage" aria-label="翻阅画册">
       <div class="canvas"></div>
       <div class="mobile-bar">${albumLink}${gallery}${expand}${menu}</div>
-      <div class="hud${manualHud ? " manual" : ""}">
-        <div class="status"><span></span>${manualHud ? "" : "<em></em>"}${gallery}${expand}</div>
+      <div class="hud">
+        ${gallery}${expand}
+        <small class="percent"></small>
         <div class="progress">
           <div class="track ${count <= 30 ? "segments" : "ticks"}" style="--count:${count}"><i></i></div>
           <input type="range" min="1" max="${count}" value="1" aria-label="跳到跨页">
@@ -53,19 +112,29 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
       </div>
       <div class="rotate">横屏观看更佳 &nbsp; ⟳</div>
     </section>
-    <dialog class="sheet"><div class="sheet-head"><h2>${book.title}</h2><button class="close" aria-label="关闭目录">×</button></div></dialog>`;
+    <dialog class="sheet" role="dialog" aria-label="索引">
+      <div class="sheet-head"><h2>索引</h2><em>${book.title}</em><button class="close" aria-label="关闭索引">×</button></div>
+      <div class="chapters">${chapters.map(({ name, start, end }, i) =>
+        `<button data-chapter="${i}">${name}<small>${pad(start)}${end > start ? "–" + pad(end) : ""}</small></button>`).join("")}</div>
+      <div class="chapter-grid"></div>
+    </dialog>`;
 
   const stage = $(".stage");
   const canvas = $(".canvas");
   const sheet = $(".sheet");
   const slider = $(".progress input");
-  const pageCount = $(".page-count");
-  const status = $(".status span");
+  const hud = $(".hud");
+  const roll = pageReels($(".page-count"), count, signal);
+  let indexButton;
+  const progress = spring(120, 20, x => hud.style.setProperty("--progress", x / 100), signal);
 
-  function showPageNumber(label) {
-    status.textContent = label;
-    if (pageCount) pageCount.textContent = label;
+  function showPageNumber(n) {
+    const percent = Math.min(100, 100 * n / count);
+    $(".percent").textContent = Math.round(percent) + "%";
+    roll(n, book.pages[n].title);
+    progress(percent);
   }
+
   const glowLayers = [...app.querySelectorAll(".glow > div")];
   const isActiveView = () => !signal?.aborted && canvas.isConnected;
   let glowSlot = 0;
@@ -99,15 +168,24 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
     app.classList.remove("idle");
     clearTimeout(idle);
     idle = setTimeout(() => {
-      if (!isActiveView()) return;
+      if (!isActiveView() || sheet.open || hud.contains(document.activeElement) || hovering) return;
       app.classList.add("idle");
       app.classList.remove("controls");
-    }, 3000);
+    }, 2500);
   }
+
+  let hovering = false;
+  hud.onpointerenter = event => { hovering = event.pointerType === "mouse"; wake(); };
+  hud.onpointerleave = () => { hovering = false; wake(); };
+  hud.addEventListener("focusin", wake, listenOpts);
+  hud.addEventListener("focusout", wake, listenOpts);
 
   function closeOverlays() {
     if (!isActiveView()) return;
-    if (sheet.open) sheet.close();
+    if (sheet.open) {
+      sheet.close();
+      indexButton?.focus({ preventScroll: true });
+    }
     app.classList.remove("drawer");
     stage.removeAttribute("inert");
     wake();
@@ -121,22 +199,44 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
     $(".panel .close").focus({ preventScroll: true });
   }
 
-  function toggleGrid() {
-    if (!isActiveView()) return;
-    if (sheet.open) return sheet.close();
-    closeOverlays();
-    if (!sheet.querySelector(".tiles")) sheet.insertAdjacentHTML("beforeend", contents(book, true));
-    sheet.showModal();
-    sheet.querySelector(".active")?.classList.remove("active");
-    const selected = sheet.querySelector(`[data-to="${page}"]`);
-    selected?.classList.add("active");
-    selected?.scrollIntoView({ block: "center", behavior: "instant" });
+  function selectChapter(chapter) {
+    const grid = $(".chapter-grid");
+    for (const button of sheet.querySelectorAll("[data-chapter]")) {
+      button.setAttribute("aria-pressed", chapters[button.dataset.chapter] === chapter);
+    }
+    grid.innerHTML = contents(book, chapter);
+    grid.scrollTop = 0;
+    const selected = grid.querySelector(`[data-to="${page}"]`);
+    selected?.setAttribute("aria-current", "page");
+    selected?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    // Start the stagger in the visible rows when opening far into a chapter.
+    const top = grid.getBoundingClientRect().top;
+    const skip = [...grid.querySelectorAll(".tile")].findIndex(el => el.getBoundingClientRect().bottom > top);
+    grid.style.setProperty("--skip", Math.max(0, skip));
   }
+
+  function toggleGrid(opener) {
+    if (!isActiveView()) return;
+    if (sheet.open) return closeOverlays();
+    indexButton = inDrawer() ? $(isMobileMedia() ? ".mobile-bar .menu" : ".rail .menu") : opener;
+    closeOverlays();
+    sheet.showModal();
+    selectChapter(chapterAt(page));
+    const selected = sheet.querySelector('[aria-pressed="true"]');
+    selected.focus({ preventScroll: true });
+    selected.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }
+
+  sheet.oncancel = event => {
+    event.preventDefault();
+    closeOverlays();
+  };
 
   function immersive() {
     if (!isActiveView()) return;
     closeOverlays();
     app.classList.toggle("immersive");
+    app.classList.remove("controls");
     for (const button of app.querySelectorAll(".expand")) button.setAttribute("aria-pressed", inFocus());
     wake();
   }
@@ -155,13 +255,8 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
     const printed = page > 0 && page <= count;
     const label = printed ? pad(page) : "";
     const currentEl = $(".current");
-    const statusEm = $(".status em");
-    const trackFill = $(".track i");
-    if (!currentEl || !status || !trackFill) return;
     currentEl.innerHTML = `<span>${label}</span><em>${item.title}</em>`;
-    showPageNumber(printed ? label + " / " + count : item.title);
-    if (statusEm) statusEm.textContent = printed ? item.title : "";
-    trackFill.style.width = Math.min(100, 100 * page / count) + "%";
+    showPageNumber(page);
     slider.value = Math.max(1, Math.min(page, count));
     slider.setAttribute("aria-valuetext", item.title);
     for (const el of app.querySelectorAll(".panel [data-to]")) {
@@ -364,18 +459,23 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
       event.preventDefault();
       return closeOverlays();
     }
-    if (!button) return;
-    if (button.dataset.to !== undefined) {
+    if (!button) {
+      if (sheet.open) closeOverlays();
+      return;
+    }
+    if (button.dataset.chapter !== undefined) selectChapter(chapters[button.dataset.chapter]);
+    else if (button.dataset.to !== undefined) {
       closeOverlays();
       draw(Number(button.dataset.to));
     } else if (button.matches(".close")) closeOverlays();
-    else if (button.matches(".grid-open")) toggleGrid();
+    else if (button.matches(".grid-open")) toggleGrid(button);
     else if (button.matches(".menu")) toggleMenu();
     else if (button.matches(".expand")) immersive();
   }, listenOpts);
 
   addEventListener("keydown", event => {
     if (!isActiveView() || event.altKey || event.metaKey || event.ctrlKey) return;
+    wake();
     const key = event.key.toLowerCase();
     if (key === "escape") {
       event.preventDefault();
@@ -403,6 +503,7 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
   addEventListener("hashchange", () => {
     if (isActiveView() && normalizePath(location.pathname) === viewerPath) draw(readHash());
   }, listenOpts);
+  addEventListener("pointerdown", wake, { passive: true, ...listenOpts });
   addEventListener("pointermove", wake, { passive: true, ...listenOpts });
   compactMedia.addEventListener("change", () => {
     if (isActiveView() && !isMobileMedia()) upgradeZoomedFrame();
@@ -425,10 +526,7 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
     const target = Number(slider.value);
     const item = book.pages[target];
     if (item) {
-      showPageNumber(pad(target) + " / " + count);
-      const statusEm = $(".status em");
-      if (statusEm) statusEm.textContent = item.title;
-      $(".track i").style.width = Math.min(100, 100 * target / count) + "%";
+      showPageNumber(target);
       showSliderPreview(target, count > 1 ? (target - 1) / (count - 1) : 0);
     }
     clearTimeout(scrubTimer);
@@ -442,11 +540,14 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
     draw(Number(slider.value), true);
   };
   // A clicked slider must not regain a visible focus ring on the next keyboard turn.
-  if (manualHud) slider.onpointerup = () => slider.blur();
+  slider.onpointerup = () => slider.blur();
   slider.onpointermove = event => {
     if (!isActiveView() || event.pointerType === "touch") return;
     const bounds = slider.getBoundingClientRect();
-    const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+    const position = bounds.height > bounds.width
+      ? (bounds.bottom - event.clientY) / bounds.height
+      : (event.clientX - bounds.left) / bounds.width;
+    const fraction = Math.max(0, Math.min(1, position));
     const n = Math.round(fraction * (count - 1)) + 1;
     showSliderPreview(n, fraction);
   };

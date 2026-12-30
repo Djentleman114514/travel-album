@@ -520,6 +520,7 @@ async function bootQuietApp({
       this.clientHeight = 800;
       this.scrollWidth = 1200;
       this.offsetLeft = 0;
+      this.offsetTop = 0;
       const self = this;
       this.classList = {
         add(... list) { list.forEach(c => c && self._classes.add(c)); self._syncClassAttr(); },
@@ -951,6 +952,7 @@ async function bootQuietApp({
     CustomEvent: class extends MiniEvent { constructor(t, i) { super(t, i); this.detail = i?.detail; } },
     HashChangeEvent: class extends MiniEvent { constructor(t = "hashchange", i) { super(t, i); } },
     AbortController,
+    ResizeObserver: class { observe() {} disconnect() {} },
     IntersectionObserver: class {
       constructor(cb) { this._cb = cb; }
       observe(target) {
@@ -1053,8 +1055,14 @@ test("journeys reveal resets only after returning to the homepage hero", async (
 test("Fragments opens on SCU and shows only the selected name and year in the directory", async () => {
   const { doc, click, cleanup } = await bootQuietApp();
   try {
-    assert.equal(doc.querySelector(".signature div").textContent, "拾零");
-    assert.equal(doc.querySelector(".signature h1").textContent, "Fragments");
+    const title = doc.querySelector("h1.signature");
+    const glyphs = title.querySelectorAll("span");
+    assert.equal(title.getAttribute("aria-label"), "Fragments 拾零");
+    assert.equal(glyphs.map(el => el.textContent).join(""), "Fragments\u00a0拾零");
+    glyphs.forEach((el, i) => {
+      assert.equal(el.getAttribute("aria-hidden"), "true");
+      assert.equal(el.style.animationDelay, i * 55 + "ms");
+    });
     assert.equal(doc.querySelector(".signature p"), null);
     const tabs = doc.querySelectorAll(".catalog-item");
     assert.deepEqual(tabs.map(tab => tab.dataset.slug), ["scu", "japan", "singapore"]);
@@ -1418,10 +1426,11 @@ for (const [slug, count] of [["scu", 35], ["japan", 53], ["singapore", 23]]) {
     try {
       const app = doc.querySelector("#app");
       const canvas = doc.querySelector(".canvas");
-      assert.ok(doc.querySelector(".hud.manual"));
+      assert.ok(doc.querySelector(".hud .progress"));
       const counter = doc.querySelector(".page-count");
-      assert.equal(counter.textContent, `10 / ${count}`);
-      assert.equal(doc.querySelector(".status em"), null);
+      assert.equal(counter.getAttribute("aria-label"), `第 10 跨，共 ${count} 跨`);
+      assert.equal(counter.querySelector("span").getAttribute("aria-hidden"), "true");
+      assert.equal(doc.querySelectorAll(".page-count b").length, 2);
       assert.equal(app.classList.contains("controls"), false);
       for (const type of ["pointerdown", "pointerup"]) {
         canvas.dispatchEvent(new MiniEvent(type, { pointerId: 1, pointerType: "mouse", clientX: 720, clientY: 420, button: 0 }));
@@ -1431,15 +1440,16 @@ for (const [slug, count] of [["scu", 35], ["japan", 53], ["singapore", 23]]) {
       const slider = doc.querySelector(".progress input");
       slider.value = "12";
       slider.oninput();
-      assert.equal(counter.textContent, `12 / ${count}`);
+      assert.equal(counter.getAttribute("aria-label"), `第 12 跨，共 ${count} 跨`);
       slider.onchange();
       assert.equal(win.location.hash, "#12");
       assert.equal(app.classList.contains("controls"), false);
       win.dispatchEvent(new MiniEvent("keydown", { key: "ArrowRight" }));
       win.dispatchEvent(new MiniEvent("pointermove", { pointerType: "mouse" }));
       assert.equal(app.classList.contains("controls"), false);
-      assert.equal(doc.querySelector(".status span").textContent, `13 / ${count}`);
-      assert.equal(counter.textContent, `13 / ${count}`);
+      assert.equal(doc.querySelector(".page-count").getAttribute("aria-label"), `第 13 跨，共 ${count} 跨`);
+      assert.equal(doc.querySelector(".percent").textContent, Math.round(1300 / count) + "%");
+      assert.deepEqual(counter.querySelectorAll("b").map(el => Number(el.dataset.position) % 10), [1, 3]);
       const album = win.__modules["catalog.js"].albums.find(item => item.slug === slug);
       assert.equal(slider.getAttribute("aria-valuetext"), album.pages[13].title);
       click(doc.querySelector(".rail .menu"));
@@ -1451,6 +1461,116 @@ for (const [slug, count] of [["scu", 35], ["japan", 53], ["singapore", 23]]) {
     }
   });
 }
+
+test("the side counter rolls without a floating bar or reserved control space", async () => {
+  const css = await readFile(built("quiet/viewer.css"), "utf8");
+  assert.match(css, /\.canvas, \.frame\s*\{[^}]*inset:\s*0;/);
+  assert.match(css, /\.hud\s*\{[^}]*position:\s*absolute;/);
+  assert.doesNotMatch(css, /\.idle \.page-count|\.status\b|--page-height/);
+
+  const { doc, click, cleanup } = await bootQuietApp({
+    initialUrl: "http://127.0.0.1:4180/journeys/scu/view/#19",
+  });
+  try {
+    const app = doc.querySelector("#app");
+    assert.equal(doc.querySelector(".status"), null);
+    assert.equal(doc.querySelectorAll(".page-count").length, 1);
+    assert.equal(doc.querySelectorAll(".page-count b").length, 2);
+    const expand = doc.querySelector(".mobile-bar .expand");
+    app.classList.add("controls");
+    click(expand);
+    assert.ok(app.classList.contains("immersive"));
+    assert.equal(app.classList.contains("controls"), false);
+    click(expand);
+    assert.equal(app.classList.contains("immersive"), false);
+    assert.equal(app.dataset.viewerPage, "19");
+
+    const slider = doc.querySelector(".progress input");
+    slider.getBoundingClientRect = () => ({ left: 0, bottom: 400, width: 22, height: 400 });
+    slider.onpointermove({ clientX: 11, clientY: 400 });
+    assert.equal(doc.querySelector(".preview small").textContent, "01");
+    slider.onpointermove({ clientX: 11, clientY: 0 });
+    assert.equal(doc.querySelector(".preview small").textContent, "35");
+  } finally {
+    cleanup();
+  }
+});
+
+test("chapter indexes cover each printed spread once and return focus after jumps and dismissal", async () => {
+  for (const [slug, starts, current, name] of [
+    ["scu", [1, 2, 3, 12, 17, 22, 27, 35], 11, "隙 · In Between"],
+    ["japan", [1, 29, 37], 34, "君の名は。"],
+    ["singapore", [1, 7, 11, 14, 19], 13, "Palms toward Sultan Mosque"],
+  ]) {
+    const { doc, win, click, MiniEvent, cleanup } = await bootQuietApp({
+      initialUrl: `http://127.0.0.1:4180/journeys/${slug}/view/#${current}`,
+    });
+    try {
+      const book = win.__modules["catalog.js"].albums.find(b => b.slug === slug);
+      const index = doc.querySelector(".hud .grid-open");
+      const sheet = doc.querySelector(".sheet");
+      click(index);
+      assert.equal(sheet.open, true);
+      assert.equal(sheet.getAttribute("aria-label"), "索引");
+      assert.equal(doc.activeElement, sheet.querySelector('[aria-pressed="true"]'));
+      assert.ok(doc.activeElement.textContent.startsWith(name));
+      assert.equal(sheet.querySelector('[aria-current="page"]').dataset.to, String(current));
+      const buttons = sheet.querySelectorAll("[data-chapter]");
+      assert.equal(buttons.length, starts.length);
+      for (const [i, button] of buttons.entries()) {
+        click(button);
+        const tiles = sheet.querySelectorAll(".tile");
+        const end = starts[i + 1] ?? book.count + 1;
+        assert.equal(tiles.length, end - starts[i]);
+        for (const [j, tile] of tiles.entries()) {
+          const n = starts[i] + j;
+          assert.equal(tile.dataset.to, String(n));
+          assert.equal(tile.querySelector("em").textContent, book.pages[n].title);
+          assert.equal(tile.querySelector("img").getAttribute("src"), book.pages[n].thumb);
+        }
+      }
+      click(sheet.querySelector(".tile"));
+      assert.equal(win.location.hash, "#" + starts.at(-1));
+      assert.equal(sheet.open, false);
+      assert.equal(doc.activeElement, index);
+      win.dispatchEvent(new MiniEvent("keydown", { key: "g" }));
+      assert.equal(sheet.open, true);
+      win.dispatchEvent(new MiniEvent("keydown", { key: "Escape" }));
+      assert.equal(sheet.open, false);
+      click(index);
+      click(sheet);
+      assert.equal(sheet.open, false);
+      assert.equal(doc.activeElement, index);
+    } finally {
+      cleanup();
+    }
+  }
+});
+
+test("reduced motion lands directly on the selected tab, progress and 09 ↔ 10 digits", async () => {
+  const { doc, win, click, MiniEvent, cleanup } = await bootQuietApp({ reducedMotion: true });
+  try {
+    assert.equal(doc.querySelector(".signature.enter"), null);
+    const tab = doc.querySelectorAll(".catalog-item")[2];
+    tab.offsetTop = 170;
+    click(tab);
+    assert.equal(doc.querySelector(".tab-line").style.getPropertyValue("--y"), "970px");
+    await win.__modules["main.js"].navigate("/journeys/scu/view/#9");
+    const digits = () => doc.querySelectorAll(".page-count b").map(el => Number(el.dataset.position) % 10);
+    assert.deepEqual(digits(), [0, 9]);
+    win.dispatchEvent(new MiniEvent("keydown", { key: "ArrowRight" }));
+    assert.deepEqual(digits(), [1, 0]);
+    assert.equal(doc.querySelector(".percent").textContent, "29%");
+    const ratio = Number(doc.querySelector(".hud").style.getPropertyValue("--progress"));
+    assert.ok(Math.abs(ratio - 10 / 35) < 1e-6);
+    win.dispatchEvent(new MiniEvent("keydown", { key: "ArrowLeft" }));
+    assert.deepEqual(digits(), [0, 9]);
+    await win.__modules["main.js"].navigate("/");
+    assert.equal(doc.querySelector(".signature.enter"), null);
+  } finally {
+    cleanup();
+  }
+});
 
 test("SCU preserves previous five-chapter samples' reading positions and leaves inserted spreads unread", async () => {
   const { win, cleanup } = await bootQuietApp();
@@ -1653,8 +1773,8 @@ test("standard albums/<slug>/album.json builds, versions, routes and renders wit
       await win.__modules["main.js"].navigate("http://127.0.0.1:4180/journeys/kyoto/view/#2");
       await wait(120);
       assert.match(doc.querySelector(".identity").textContent, /Vol\. 03.*2027/);
-      assert.equal(doc.querySelector(".status span").textContent, "02 / 2");
-      assert.equal(doc.querySelector(".status em").textContent, "Moss Courtyard");
+      assert.equal(doc.querySelector(".page-count").getAttribute("aria-label"), "第 2 跨，共 2 跨");
+      assert.equal(doc.querySelector(".current em").textContent, "Moss Courtyard");
 
       // About page resets custom surface and dynamically reflects 3 albums
       await win.__modules["main.js"].navigate("http://127.0.0.1:4180/about/");
@@ -1673,7 +1793,7 @@ test("standard albums/<slug>/album.json builds, versions, routes and renders wit
 
 test("turning past the last page of every album closes the physical book onto its own journeys slot", async () => {
   for (const [slug, lastPage, hasBackCover, expectedStatus] of [
-    ["scu", 35, false, "35 / 35"],
+    ["scu", 35, false, "第 35 跨，共 35 跨"],
     ["japan", 54, true, "封底"],
     ["singapore", 24, true, "封底"],
   ]) {
@@ -1686,8 +1806,8 @@ test("turning past the last page of every album closes the physical book onto it
       const lastPageSrc = album.pages[lastPage].src;
       const heroSources = new Set(album.heroSlides.map(slide => slide.src));
       assert.equal(win.location.hash, `#${lastPage}`, `${slug} should clamp at its final page`);
-      assert.equal(doc.querySelector(".status span")?.textContent, expectedStatus);
-      assert.equal(doc.querySelector(".page-count").textContent, expectedStatus);
+      assert.equal(doc.querySelector(".page-count").getAttribute("aria-label"), expectedStatus);
+      if (hasBackCover) assert.equal(doc.querySelector(".page-count").textContent, "封底");
       assert.equal(doc.querySelectorAll(".covers button").length, hasBackCover ? 2 : 1);
       assert.equal(doc.querySelector(".panel .following")?.getAttribute("href"), "/#journeys");
       if (slug === "scu") {
@@ -1804,7 +1924,7 @@ test("viewer directory drawer stays collapsed by default across desktop viewport
     const stage = doc.querySelector(".stage");
     assert.equal(app.classList.contains("drawer"), false, "drawer must start closed");
     assert.equal(stage.inert, false);
-    assert.equal(doc.querySelector(".page-count").textContent, "05 / 35");
+    assert.equal(doc.querySelector(".page-count").getAttribute("aria-label"), "第 5 跨，共 35 跨");
     click(doc.querySelector(".rail .menu"));
     assert.equal(app.classList.contains("drawer"), true, "clicking menu opens drawer");
     assert.equal(stage.inert, true);
