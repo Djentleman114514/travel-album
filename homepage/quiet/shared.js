@@ -41,6 +41,10 @@ export function spring(stiffness, damping, paint, signal) {
 export const compactMedia = matchMedia("(max-width: 700px), (max-height: 540px) and (pointer: coarse)");
 export const mediumMedia = matchMedia("(max-width: 1500px) and (max-resolution: 1.5dppx), (max-width: 1500px) and (-webkit-max-device-pixel-ratio: 1.5)");
 export const isMobileMedia = () => compactMedia.matches;
+export function constrainedNetwork() {
+  const connection = window.navigator?.connection;
+  return Boolean(connection?.saveData || ["slow-2g", "2g", "3g"].includes(connection?.effectiveType));
+}
 export const mediaSrc = page => (page && (
   (compactMedia.matches && page.mobile)
   || (mediumMedia.matches && page.mid)
@@ -66,10 +70,11 @@ function releaseEntry(entry) {
   }
 }
 
-export function trimDecodePool(limit = poolCapacity()) {
+function trimDecodePool(limit = poolCapacity()) {
   for (const [key, entry] of decodePool) {
     if (decodePool.size <= limit) break;
     decodePool.delete(key);
+    entry.cancel?.();
     releaseEntry(entry);
   }
 }
@@ -111,20 +116,23 @@ export function predecode(url, priority = "") {
   if (priority === "high" || priority === "low") img.fetchPriority = priority;
   const entry = { url, img, ready: false, promise: null };
   entry.promise = new Promise(resolve => {
+    entry.cancel = () => resolve(null);
     const finish = () => {
       entry.ready = true;
       resolve(entry);
     };
     const fail = () => {
-      decodePool.delete(url);
+      if (decodePool.get(url) === entry) decodePool.delete(url);
       releaseEntry(entry);
       resolve(null);
     };
     img.src = url;
     if (typeof img.decode === "function") {
       img.decode().then(finish, () => {
-        if (img.complete && img.naturalWidth > 0) finish();
-        else {
+        if (img.complete) {
+          if (img.naturalWidth > 0) finish();
+          else fail();
+        } else {
           img.onload = () => (typeof img.decode === "function" ? img.decode().then(finish, finish) : finish());
           img.onerror = fail;
         }
@@ -199,7 +207,7 @@ export function contents(book, chapter) {
     const item = chapter ? "button" : "a";
     const target = chapter ? `data-to="${n}" style="--order:${i}"` : `id="spread-${n}" href="${book.path}view/#${n}"`;
     return `<${item} class="tile" ${target}>
-      <span><img width="540" height="360" src="${thumb}" alt="" loading="lazy" decoding="async"></span>
+      <span><img width="540" height="360" ${chapter ? "src" : "data-src"}="${thumb}" alt="" loading="lazy" decoding="async"></span>
       <span><small>${pad(n)}</small><em>${title}</em></span>
     </${item}>`;
   }).join("")}</div>`;

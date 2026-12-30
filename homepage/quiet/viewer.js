@@ -1,5 +1,5 @@
 import {
-  $, app, arrow, compactMedia, contents, expandIcon, getDecodedClone,
+  $, app, arrow, compactMedia, constrainedNetwork, contents, expandIcon, getDecodedClone,
   gridIcon, isMobileMedia, mediaSrc, pad, predecode, reduced, saved, saveReading, spring, volume,
 } from "./shared.js";
 import { gestures } from "./gestures.js";
@@ -142,6 +142,7 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
   let page;
   let lastTurn = 0;
   let lastDirection = 1;
+  let pageReady;
   let idle;
   let scrubTimer;
   let preloadToken = 0;
@@ -334,10 +335,17 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
     });
   }
 
-  async function schedulePreloads(n, dir, currentReady) {
+  async function schedulePreloads(n, dir, sequential = false) {
     const token = ++preloadToken;
-    await currentReady;
-    if (token !== preloadToken || !isActiveView()) return;
+    await pageReady;
+    if (token !== preloadToken || !isActiveView() || document.hidden) return;
+
+    // A direct link or a jump may be a single-page visit. Expand only on a turn.
+    if (!sequential || constrainedNetwork()) {
+      const next = book.pages[n + dir];
+      if (next) predecode(mediaSrc(next), "low");
+      return;
+    }
 
     const indices = isMobileMedia()
       ? (dir >= 0 ? [n + 1, n + 2, n - 1] : [n - 1, n - 2, n + 1])
@@ -355,7 +363,7 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
     let cursor = 0;
     const worker = async () => {
       while (cursor < tasks.length) {
-        if (token !== preloadToken || !isActiveView()) return;
+        if (token !== preloadToken || !isActiveView() || document.hidden || constrainedNetwork()) return;
         const job = tasks[cursor++];
         await predecode(job.url, job.priority);
       }
@@ -404,7 +412,8 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
       }
       renderInfo(item);
     }
-    schedulePreloads(n, lastDirection, ready);
+    pageReady = ready;
+    schedulePreloads(n, dir, Math.abs(n - previous) === 1);
   }
 
   function closeToJourneys() {
@@ -502,6 +511,10 @@ export function viewer(book, { signal, navigate = url => location.assign(url) } 
 
   addEventListener("hashchange", () => {
     if (isActiveView() && normalizePath(location.pathname) === viewerPath) draw(readHash());
+  }, listenOpts);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) preloadToken++;
+    else if (isActiveView()) schedulePreloads(page, lastDirection);
   }, listenOpts);
   addEventListener("pointerdown", wake, { passive: true, ...listenOpts });
   addEventListener("pointermove", wake, { passive: true, ...listenOpts });

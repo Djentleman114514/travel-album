@@ -7,7 +7,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const homepage = join(root, "homepage");
 const site = join(root, "site");
 
-if (!existsSync(join(root, "node_modules/sharp"))) {
+if (["sharp", "subset-font"].some(name => !existsSync(join(root, "node_modules", name)))) {
   execFileSync("npm", ["ci"], { cwd: root, stdio: "inherit" });
 }
 const { buildJourneys } = await import("./scripts/build-journeys.mjs");

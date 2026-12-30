@@ -11,6 +11,7 @@
     "@fontsource/instrument-serif": "^6.0.0",
     "@fontsource/inter-tight": "^6.0.0",
     "@fontsource/noto-serif-sc": "^6.0.0",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "subset-font": "2.10.0"
   }
 }

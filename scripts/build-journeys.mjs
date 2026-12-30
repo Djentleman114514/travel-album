@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { dirname, join, resolve, sep } from "node:path";
 import { runInNewContext } from "node:vm";
 import sharp from "sharp";
+import subsetFont from "subset-font";
 import { books, heroPhotos, homeHeroAlbums, sortJourneys } from "../homepage/books.js";
 import { books as editions } from "../japan/src/books.js";
 
@@ -294,7 +295,7 @@ function collectUsedNonAscii(root, site) {
   return codes;
 }
 
-function pruneNotoSerifCss(css, usedNonAscii) {
+function pruneNotoSerifCss(css, usedNonAscii, subsets) {
   if (!usedNonAscii.size) return css;
   const blocks = css.match(/@font-face\s*\{[^}]+\}/g);
   if (!blocks?.length) return css;
@@ -307,6 +308,7 @@ function pruneNotoSerifCss(css, usedNonAscii) {
     const isLatin = file.includes("-latin-600-");
     return {
       block,
+      file,
       skip,
       isLatin,
       ranges: !skip && !isLatin && rangeMatch ? parseUnicodeRanges(rangeMatch[1]) : [],
@@ -328,13 +330,15 @@ function pruneNotoSerifCss(css, usedNonAscii) {
 
   return parsed
     .filter(entry => !entry.skip && (entry.isLatin || entry.claimed.length > 0))
-    .map(entry => entry.isLatin
-      ? entry.block
-      : entry.block.replace(/unicode-range:\s*[^;]+;/, `unicode-range: ${formatUnicodeRanges(entry.claimed)};`))
+    .map(entry => {
+      if (entry.isLatin) return entry.block;
+      subsets.set(entry.file, String.fromCodePoint(...entry.claimed));
+      return entry.block.replace(/unicode-range:\s*[^;]+;/, `unicode-range: ${formatUnicodeRanges(entry.claimed)};`);
+    })
     .join("\n\n");
 }
 
-export function fonts(root, site) {
+export async function fonts(root, site) {
   const target = join(site, "quiet/fonts");
   const filesDir = join(target, "files");
   mkdirSync(filesDir, { recursive: true });
@@ -342,6 +346,7 @@ export function fonts(root, site) {
     if (existing.endsWith(".woff2")) rmSync(join(filesDir, existing), { force: true });
   }
   const usedNonAscii = collectUsedNonAscii(root, site);
+  const latinStyles = [];
   for (const [family, styles] of [
     ["instrument-serif", ["latin-400", "latin-400-italic"]],
     ["inter-tight", ["latin-500"]],
@@ -349,13 +354,18 @@ export function fonts(root, site) {
   ]) {
     const source = join(root, "node_modules/@fontsource", family);
     let css = styles.map(style => readFileSync(join(source, style + ".css"), "utf8")).join("\n");
+    const subsets = new Map();
     if (family === "noto-serif-sc") {
-      css = pruneNotoSerifCss(css, usedNonAscii);
+      css = pruneNotoSerifCss(css, usedNonAscii, subsets);
     }
     const rewritten = new Map();
     for (const [, file] of css.matchAll(/url\(\.\/(files\/[^)]+)\)/g)) {
       if (rewritten.has(file)) continue;
-      const bytes = readFileSync(join(source, file));
+      // Use the same character assignment for the binary and its unicode-range.
+      const original = readFileSync(join(source, file));
+      const bytes = subsets.has(file)
+        ? await subsetFont(original, subsets.get(file), { targetFormat: "woff2" })
+        : original;
       const hashed = file.replace(/(\.[^.]+)$/, `.${hashBytes(bytes)}$1`);
       writeFileSync(join(target, hashed), bytes);
       rewritten.set(file, hashed);
@@ -363,9 +373,12 @@ export function fonts(root, site) {
     for (const [orig, hashed] of rewritten) {
       css = css.replaceAll(`url(./${orig})`, `url(./${hashed})`);
     }
-    writeFileSync(join(target, family + ".css"), css);
+    if (family === "noto-serif-sc") writeFileSync(join(target, family + ".css"), css);
+    else latinStyles.push(css.replaceAll("url(./files/", "url(./fonts/files/"));
     copyFileSync(join(source, "LICENSE"), join(target, family + "-LICENSE.txt"));
   }
+  const siteCss = join(site, "quiet/site.css");
+  writeFileSync(siteCss, [...latinStyles, readFileSync(siteCss, "utf8")].join("\n"));
 }
 
 // Publish only the covers and spreads the current manifest actually uses.
@@ -435,7 +448,7 @@ function renderHeroPreloadScript({ key, skipHash, slides }) {
   const data = JSON.stringify(slides);
   const keyLit = JSON.stringify(key || "");
   const skipLit = JSON.stringify(skipHash || "");
-  return `<script>(()=>{if(${skipLit}&&new RegExp(${skipLit}).test(location.hash))return;const s=${data},k=${keyLit};let p=null;if(k)try{p=sessionStorage.getItem(k)}catch{}const a=s.length>1&&p?s.filter(x=>x[0]!==p):s,c=(a.length?a:s)[Math.random()*(a.length||s.length)|0];if(!c)return;const m=matchMedia("(max-width: 700px), (max-height: 540px) and (pointer: coarse)").matches,w=!m&&matchMedia("(max-width: 1500px) and (max-resolution: 1.5dppx), (max-width: 1500px) and (-webkit-max-device-pixel-ratio: 1.5)").matches,u=(m&&c[2])||(w&&c[3])||c[1],l=document.createElement("link");l.rel="preload";l.as="image";l.type="image/webp";l.fetchPriority="high";l.href=u;document.head.append(l);window.__QUIET_HERO__={key:k,id:c[0],src:u}})();</script>`;
+  return `<script>(()=>{if(document.hidden||(${skipLit}&&new RegExp(${skipLit}).test(location.hash)))return;const s=${data},k=${keyLit};let p=null;if(k)try{p=sessionStorage.getItem(k)}catch{}const a=s.length>1&&p?s.filter(x=>x[0]!==p):s,c=(a.length?a:s)[Math.random()*(a.length||s.length)|0];if(!c)return;const m=matchMedia("(max-width: 700px), (max-height: 540px) and (pointer: coarse)").matches,w=!m&&matchMedia("(max-width: 1500px) and (max-resolution: 1.5dppx), (max-width: 1500px) and (-webkit-max-device-pixel-ratio: 1.5)").matches,u=(m&&c[2])||(w&&c[3])||c[1],l=document.createElement("link");l.rel="preload";l.as="image";l.type="image/webp";l.fetchPriority="high";l.href=u;document.head.append(l);window.__QUIET_HERO__={key:k,id:c[0],src:u}})();</script>`;
 }
 
 // Compute hashes bottom-up from leaf modules to entry HTML so nested edits invalidate every ancestor.
@@ -507,7 +520,7 @@ export function versionQuietBundle(site, routes, routeMeta = {}) {
 
   if (italicDisplayFont) {
     baseHtml = baseHtml.replace(
-      /(<link rel="stylesheet" href="\/quiet\/fonts\/instrument-serif\.css[^"]*">)/,
+      /(<link rel="stylesheet" href="\/quiet\/site\.css[^"]*">)/,
       `<link rel="preload" href="/quiet/fonts/files/${italicDisplayFont}" as="font" type="font/woff2" crossorigin>\n    $1`,
     );
   }
@@ -526,10 +539,13 @@ export function versionQuietBundle(site, routes, routeMeta = {}) {
       .filter(mod => jsHashes.has(mod))
       .map(mod => `<link rel="modulepreload" href="/quiet/${mod}?v=${jsHashes.get(mod)}">`)
       .join("\n    ");
-    const heroScript = meta.heroPreload ? renderHeroPreloadScript(meta.heroPreload) : "";
-    const extras = [moduleTags, heroScript].filter(Boolean).join("\n    ");
-    return extras
-      ? html.replace(/(<script type="module" src="\/quiet\/main\.js[^"]*"><\/script>)/, `${extras}\n    $1`)
+    // A classic inline script after a blocking stylesheet has to wait for that CSS.
+    if (meta.heroPreload) {
+      const heroScript = renderHeroPreloadScript(meta.heroPreload);
+      html = html.replace(/<meta name="viewport"[^>]*>/, tag => `${tag}\n    ${heroScript}`);
+    }
+    return moduleTags
+      ? html.replace(/(<script type="module" src="\/quiet\/main\.js[^"]*"><\/script>)/, `${moduleTags}\n    $1`)
       : html;
   };
 
@@ -641,6 +657,6 @@ export async function buildJourneys(root, site) {
     join(site, "quiet/catalog.js"),
     `export const albums = ${JSON.stringify(albums)};\nexport const heroSlides = ${JSON.stringify(heroSlides)};\n`,
   );
-  fonts(root, site);
+  await fonts(root, site);
   versionQuietBundle(site, routes, routeMeta);
 }

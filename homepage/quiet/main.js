@@ -1,6 +1,6 @@
 import { albums, heroSlides } from "./catalog.js";
 import {
-  $, app, arrow, compactMedia, contents, isDecoded, isMobileMedia,
+  $, app, arrow, compactMedia, constrainedNetwork, contents, isDecoded, isMobileMedia,
   mediaSrc, mediumMedia, pad, predecode, reduced, saved, spring, volume,
 } from "./shared.js";
 
@@ -103,6 +103,8 @@ function startHeroSlideshow({
   }
 
   let visible = initialVisible;
+  let current;
+  let pending = false;
   let timer;
   let warmTimer;
   const retireTimers = new Set();
@@ -113,36 +115,48 @@ function startHeroSlideshow({
     retireTimers.clear();
   });
 
+  const inView = () => visible && !document.hidden && !signal.aborted && container.isConnected;
+  const canRotate = () => inView() && !reduced.matches && slides.length > 1;
+
   function schedule() {
     clearTimeout(timer);
-    if (signal.aborted || !container.isConnected || slides.length < 2) return;
-    if (!reduced.matches && !document.hidden && visible && scrollY < innerHeight) {
-      timer = setTimeout(show, HERO_INTERVAL_MS);
-    }
+    clearTimeout(warmTimer);
+    if (!inView() || pending) return;
+    if (!current) return show();
+    if (!canRotate() || !current.complete) return;
+    timer = setTimeout(show, HERO_INTERVAL_MS);
+    warmTimer = setTimeout(() => {
+      if (canRotate() && !constrainedNetwork()) predecode(mediaSrc(upcoming[0]), "low");
+    }, 1200);
   }
 
-  let pending;
   async function show() {
-    if (signal.aborted || !slides.length || !container.isConnected) return;
-    const slide = upcoming.shift();
-    if (!upcoming.length) upcoming = shuffleSlides(slides, slide.id);
+    const firstSlide = !current;
+    if (!inView() || (!firstSlide && !canRotate())) return;
+    const slide = upcoming[0];
     const src = mediaSrc(slide);
-    const firstSlide = !container.querySelector("img");
-    const img = new Image();
-    img.alt = "";
-    img.decoding = "async";
-    if (firstSlide) img.fetchPriority = "high";
-    if (decorateImage) decorateImage(img, slide, firstSlide);
-    pending = img;
-    img.src = src;
     if (!firstSlide) {
+      pending = true;
       const entry = await predecode(src);
-      if (pending !== img || signal.aborted || !container.isConnected) return;
+      pending = false;
+      // A suspended rotation must resume with the same photo still queued.
+      if (!canRotate()) return;
       if (!entry) {
+        upcoming.push(upcoming.shift());
         schedule();
         return;
       }
     }
+    upcoming.shift();
+    if (!upcoming.length) upcoming = shuffleSlides(slides, slide.id);
+    const img = new Image();
+    img.alt = "";
+    img.decoding = "async";
+    if (firstSlide) img.fetchPriority = "high";
+    img.onload = img.onerror = schedule;
+    if (decorateImage) decorateImage(img, slide, firstSlide);
+    current = img;
+    img.src = src;
     const previous = [...container.querySelectorAll("img")];
     container.append(img);
     if (storageKey && slide.id) writeStorage(storageKey, slide.id);
@@ -154,26 +168,19 @@ function startHeroSlideshow({
       }, 1700);
       retireTimers.add(retireId);
     }
-    schedule();
-    clearTimeout(warmTimer);
-    if (slides.length > 1) {
-      warmTimer = setTimeout(() => {
-        if (!signal.aborted) predecode(mediaSrc(upcoming[0]), "low");
-      }, 1200);
-    }
   }
 
   document.addEventListener("visibilitychange", schedule, { signal });
   reduced.addEventListener("change", schedule, { signal });
 
   const observer = new IntersectionObserver(entries => {
-    visible = entries.some(entry => entry.isIntersecting);
+    visible = entries.at(-1).intersectionRatio > 0;
     schedule();
-  });
+  }, { threshold: 0.001 });
   if (target) observer.observe(target);
   signal.addEventListener("abort", () => observer.disconnect());
 
-  show();
+  schedule();
 }
 
 const albumHeroKey = slug => `last-hero-photo-${slug}`;
@@ -283,7 +290,7 @@ function resetBookVisualState(bookEl, restoreDefaultSpread = false) {
   if (!bookEl) return;
   bookEl.classList.remove(...BOOK_TRANSITION_CLASSES);
   bookEl.querySelector(".back-cover")?.remove();
-  if (restoreDefaultSpread) {
+  if (restoreDefaultSpread && bookEl.querySelector(".interior")?.getAttribute("src")) {
     const album = albums.find(item => item.slug === bookEl.dataset.slug);
     if (album) {
       const defaultSrc = mediaSrc(album.activeIntroSlide || album.introImage);
@@ -663,7 +670,9 @@ function home(route, { signal, restoredState, closingSlug, closingMedia } = {}) 
     slides,
     storageKey: "last-hero-photo",
     signal,
-    initialVisible: !shouldShowStage,
+    initialVisible: restoredState && !closingSlug
+      ? restoredState.scrollY < innerHeight
+      : !shouldShowStage,
   });
 
   const stageObserver = new IntersectionObserver(entries => {
@@ -739,32 +748,42 @@ function albumPage(route, { signal, restoredState, initialSlide } = {}) {
     tile?.classList.add("selected");
   }
 
-  // Pre-warm viewer bundle, cover, first spread, and resume target while user reads the album intro.
-  const warmTimer = setTimeout(() => {
+  // Limit the native lazy-loading window, which can include several offscreen rows.
+  const thumbs = new IntersectionObserver(entries => {
     if (signal.aborted) return;
-    ensureViewer().catch(() => {});
-    predecode(mediaSrc(book.pages[0]), "low");
-    if (book.pages[1]) predecode(mediaSrc(book.pages[1]), "low");
-    if (position > 0 && book.pages[position]) predecode(mediaSrc(book.pages[position]), "low");
-  }, 140);
-  let tileHoverTimer;
-  signal.addEventListener("abort", () => {
-    clearTimeout(warmTimer);
-    clearTimeout(tileHoverTimer);
-  });
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      target.src = target.dataset.src;
+      thumbs.unobserve(target);
+    }
+  }, { rootMargin: "240px 0px" });
+  for (const img of app.querySelectorAll("#contents img[data-src]")) thumbs.observe(img);
+  signal.addEventListener("abort", () => thumbs.disconnect());
 
-  $("#contents").addEventListener("pointerover", event => {
-    if (event.pointerType !== "mouse") return;
-    const tile = event.target.closest(".tile");
-    if (!tile) return;
-    const match = tile.id?.match(/^spread-(\d+)$/);
-    if (!match) return;
-    const targetPage = book.pages[Number(match[1])];
-    clearTimeout(tileHoverTimer);
-    tileHoverTimer = setTimeout(() => {
-      if (!signal.aborted && targetPage) predecode(mediaSrc(targetPage), "low");
-    }, 85);
-  });
+  // Only warm the reader and the page the visitor is about to open.
+  let warmTimer;
+  const cancelWarm = () => clearTimeout(warmTimer);
+  function warmTarget(event) {
+    if (event.type.startsWith("pointer") && event.pointerType !== "mouse") return;
+    const link = event.target.closest(".start a, .tile");
+    if (!link || constrainedNetwork()) return;
+    // Fragment navigation itself focuses the target thumbnail in Chrome.
+    if (event.type === "focusin" && link.id && location.hash === "#" + link.id) return;
+    const page = book.pages[Number(new URL(link.href).hash.slice(1))];
+    cancelWarm();
+    warmTimer = setTimeout(() => {
+      if (signal.aborted || document.hidden || constrainedNetwork()) return;
+      ensureViewer().catch(() => {});
+      predecode(mediaSrc(page), "low");
+    }, event.type === "pointerover" ? 100 : 0);
+  }
+  for (const type of ["pointerover", "focusin", "pointerdown"]) {
+    app.addEventListener(type, warmTarget, { signal });
+  }
+  for (const type of ["pointerout", "focusout", "pointercancel"]) {
+    app.addEventListener(type, cancelWarm, { signal });
+  }
+  signal.addEventListener("abort", cancelWarm);
 
   $("#contents").addEventListener("click", event => {
     const tile = event.target.closest(".tile");
@@ -793,7 +812,7 @@ function albumPage(route, { signal, restoredState, initialSlide } = {}) {
     slides: book.introSlides,
     storageKey: book.introSlides.length > 1 ? albumHeroKey(book.slug) : null,
     signal,
-    initialVisible: window.scrollY < innerHeight,
+    initialVisible: window.scrollY < innerHeight && (Boolean(restoredState) || !/^#(contents|spread-\d+)$/.test(route.hash)),
     initialSlide,
     decorateImage(img, slide, firstSlide) {
       img.className = firstSlide ? "feature initial" : "feature";
@@ -1119,6 +1138,11 @@ export async function navigate(targetHref, options = {}) {
   const plan = resolveTransitionPlan(currentRoute, nextRoute, options);
   const viewerReady = nextRoute.kind === "viewer" && !viewerFn ? ensureViewer() : null;
 
+  if (viewerReady && !plan.prewarmUrl) {
+    // On touch there is no hover. Fetch the selected image alongside the reader.
+    const page = nextRoute.book.pages[Number(nextRoute.hash.slice(1))];
+    if (page) predecode(mediaSrc(page), "high");
+  }
   if (!options.popstate && plan.prewarmUrl && !isDecoded(plan.prewarmUrl)) {
     await Promise.race([predecode(plan.prewarmUrl, "high"), sleep(160)]);
     if (token !== navToken) return;

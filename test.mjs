@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
@@ -312,6 +313,16 @@ test("journey ordering honors explicit order fields and vercel headers cache ver
   const vercel = JSON.parse(await readFile(new URL("vercel.json", import.meta.url), "utf8"));
   assert.ok(Array.isArray(vercel.headers) && vercel.headers.some(rule =>
     rule.source === "/art/(.*)" && rule.headers.some(h => h.key === "Cache-Control" && h.value.includes("immutable"))));
+  const bundles = vercel.headers.filter(rule => rule.source.startsWith("/quiet/") && rule.source.includes("js|css"));
+  const versioned = bundles.find(rule => rule.has);
+  const fallback = bundles.find(rule => rule.missing);
+  assert.deepEqual(versioned.has, fallback.missing);
+  assert.equal(versioned.has[0].type, "query");
+  assert.equal(versioned.has[0].key, "v");
+  const hash = new RegExp(versioned.has[0].value);
+  assert.ok(hash.test("0123abcd") && !hash.test("latest") && !hash.test("0123abcd0"));
+  assert.match(versioned.headers[0].value, /max-age=31536000, immutable/);
+  assert.doesNotMatch(fallback.headers[0].value, /immutable/);
 });
 
 test("nested module and font edits propagate content-hash versions up the entire reference chain", async () => {
@@ -322,13 +333,18 @@ test("nested module and font edits propagate content-hash versions up the entire
   for (const file of deployedWoff) {
     assert.match(file, /\.[0-9a-f]{8}\.woff2$/, `unhashed immutable font file: ${file}`);
   }
-  for (const cssName of ["instrument-serif.css", "inter-tight.css", "noto-serif-sc.css"]) {
-    const css = await readFile(built("quiet/fonts/" + cssName), "utf8");
-    const urls = [...css.matchAll(/url\(\.\/(files\/[^)]+)\)/g)].map(m => m[1]);
+  for (const cssName of ["quiet/site.css", "quiet/fonts/noto-serif-sc.css"]) {
+    const css = await readFile(built(cssName), "utf8");
+    const urls = [...css.matchAll(/url\(\.\/((?:fonts\/)?files\/[^)]+)\)/g)].map(m => m[1]);
     assert.ok(urls.length > 0);
+    if (cssName === "quiet/site.css") {
+      assert.equal(urls.filter(url => url.includes("instrument-serif")).length, 2);
+      assert.equal(urls.filter(url => url.includes("inter-tight")).length, 1);
+    }
     for (const rel of urls) {
-      assert.match(rel, /\.[0-9a-f]{8}\.woff2$/);
-      assert.ok((await stat(built("quiet/fonts/" + rel))).isFile());
+      const bytes = await readFile(new URL(rel, built(cssName)));
+      const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 8);
+      assert.ok(rel.endsWith(`.${hash}.woff2`));
     }
   }
 
@@ -339,6 +355,7 @@ test("nested module and font edits propagate content-hash versions up the entire
       await cp(new URL("homepage/index.html", import.meta.url), join(dir, "index.html"));
       await cp(new URL("homepage/quiet/", import.meta.url), join(dir, "quiet"), { recursive: true });
       await cp(built("quiet/catalog.js"), join(dir, "quiet/catalog.js"));
+      await cp(built("quiet/site.css"), join(dir, "quiet/site.css"));
       await cp(built("quiet/fonts/"), join(dir, "quiet/fonts"), { recursive: true });
     };
     const siteA = join(tempRoot, "a");
@@ -392,11 +409,11 @@ test("nested module and font edits propagate content-hash versions up the entire
     await cp(new URL("homepage/index.html", import.meta.url), join(siteC, "index.html"));
     await cp(new URL("homepage/quiet/", import.meta.url), join(siteC, "quiet"), { recursive: true });
     await cp(built("quiet/catalog.js"), join(siteC, "quiet/catalog.js"));
-    fonts(fakeRoot, siteC);
+    await fonts(fakeRoot, siteC);
     versionQuietBundle(siteC, ["about"]);
 
-    const fontCssVerA = await extract(siteA, "index.html", /\/quiet\/fonts\/inter-tight\.css\?v=([0-9a-f]{8})/);
-    const fontCssVerC = await extract(siteC, "index.html", /\/quiet\/fonts\/inter-tight\.css\?v=([0-9a-f]{8})/);
+    const fontCssVerA = await extract(siteA, "index.html", /\/quiet\/site\.css\?v=([0-9a-f]{8})/);
+    const fontCssVerC = await extract(siteC, "index.html", /\/quiet\/site\.css\?v=([0-9a-f]{8})/);
     assert.notEqual(fontCssVerA, fontCssVerC, "index.html font CSS hash must update when font binary changes");
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
@@ -412,6 +429,7 @@ async function bootQuietApp({
   vtDuration = 140,
   heroIntervalMs = null,
   reducedMotion = false,
+  connection = {},
   viewTransitions = true,
 } = {}) {
   const VOID_TAGS = new Set(["img", "input", "br", "hr", "meta", "link", "path"]);
@@ -923,6 +941,7 @@ async function bootQuietApp({
     location: locationObj,
     history: historyObj,
     localStorage: localStorageObj,
+    navigator: { connection },
     innerWidth: 1440,
     innerHeight: 900,
     scrollY: 0,
@@ -962,8 +981,12 @@ async function bootQuietApp({
       constructor(cb) { this._cb = cb; }
       observe(target) {
         intersections.set(target, this._cb);
-        queueMicrotask(() => intersect(target, 1));
+        queueMicrotask(() => {
+          const hero = target.matches(".hero, .album-hero");
+          intersect(target, hero && win.scrollY >= win.innerHeight ? 0 : 1);
+        });
       }
+      unobserve(target) { intersections.delete(target); }
       disconnect() {
         for (const [target, cb] of intersections) if (cb === this._cb) intersections.delete(target);
       }
@@ -2003,6 +2026,7 @@ test("first-screen resource optimizations prune CJK fonts, preload random heroes
   assert.match(homeHtml, /modulepreload" href="\/quiet\/catalog\.js\?v=[0-9a-f]{8}"/);
   assert.match(homeHtml, /modulepreload" href="\/quiet\/shared\.js\?v=[0-9a-f]{8}"/);
   assert.match(homeHtml, /window\.__QUIET_HERO__=/, "homepage HTML must inline early random hero preloader");
+  assert.doesNotMatch(homeHtml, /\/fonts\/(instrument-serif|inter-tight)\.css/);
 
   const aboutHtml = await readFile(built("about/index.html"), "utf8");
   assert.doesNotMatch(aboutHtml, /window\.__QUIET_HERO__=|\/quiet\/viewer\.css/);
@@ -2063,5 +2087,151 @@ test("first-screen resource optimizations prune CJK fonts, preload random heroes
     assert.deepEqual(errors, []);
   } finally {
     cleanup();
+  }
+});
+
+test("Noto WOFF2 files are subset again when album text changes", async () => {
+  const site = await mkdtemp(join(tmpdir(), "quiet-fonts-"));
+  try {
+    const root = fileURLToPath(new URL(".", import.meta.url));
+    await symlink(join(root, "node_modules"), join(site, "node_modules"));
+    await mkdir(join(site, "quiet"));
+    async function render(text) {
+      await writeFile(join(site, "quiet/catalog.js"), text);
+      await writeFile(join(site, "quiet/site.css"), "");
+      await fonts(site, site);
+      const css = await readFile(join(site, "quiet/fonts/noto-serif-sc.css"), "utf8");
+      const filename = css.match(/url\(\.\/(files\/noto-serif-sc-chinese-[^)]+)\)/)[1];
+      const bytes = await readFile(join(site, "quiet/fonts", filename));
+      assert.equal(bytes.toString("ascii", 0, 4), "wOF2");
+      assert.ok(bytes.length < 5000, "a two-character font must not ship the full CJK slice");
+      return { css, filename };
+    }
+    const first = await render("日");
+    const second = await render("日中");
+    assert.match(first.css, /unicode-range: U\+65E5;/);
+    assert.match(second.css, /unicode-range: U\+4E2D, U\+65E5;/);
+    assert.notEqual(first.filename, second.filename);
+  } finally {
+    await rm(site, { recursive: true, force: true });
+  }
+});
+
+test("hero preload runs before styles and skips hidden documents and offscreen entry points", async () => {
+  const { albums } = await import("./site/quiet/catalog.js");
+  for (const book of [null, ...albums]) {
+    const html = await readFile(built((book?.path || "") + "index.html"), "utf8");
+    const script = html.match(/<script>([^<]+__QUIET_HERO__=[^<]+)<\/script>/)[1];
+    assert.ok(html.indexOf('name="viewport"') < html.indexOf(script));
+    assert.ok(html.indexOf(script) < html.indexOf('rel="stylesheet"'));
+    const preload = (hash, hidden = false) => {
+      const links = [];
+      runInNewContext(script, {
+        window: {}, location: { hash }, matchMedia: () => ({ matches: false }),
+        document: { hidden, createElement: () => ({}), head: { append: link => links.push(link) } },
+      });
+      return links;
+    };
+    assert.equal(preload("").length, 1);
+    assert.deepEqual(preload("", true), []);
+    for (const hash of book ? ["#contents", "#spread-12"] : ["#journeys", ...albums.map(a => "#" + a.slug)]) {
+      assert.deepEqual(preload(hash), []);
+    }
+  }
+});
+
+test("offscreen heroes start on return and do not warm while paused or on a slow network", async () => {
+  const cases = [
+    { initialUrl: "http://127.0.0.1:4180/#journeys" },
+    { initialUrl: "http://127.0.0.1:4180/journeys/scu/#contents" },
+    { initialUrl: "http://127.0.0.1:4180/journeys/scu/#spread-12" },
+    { reducedMotion: true },
+    { connection: { effectiveType: "3g" } },
+    {},
+  ];
+  const apps = await Promise.all(cases.map(options => bootQuietApp(options)));
+  try {
+    for (const { doc } of apps.slice(0, 3)) assert.equal(doc.querySelector(".slides img"), null);
+    for (const { doc } of apps.slice(3)) assert.ok(doc.querySelector(".slides img"));
+    const paused = apps.at(-1);
+    paused.intersect(paused.doc.querySelector(".hero"), 0);
+    await paused.wait(1300);
+    for (const { win, doc, intersect, errors } of apps) {
+      const { isDecoded } = win.__modules["shared.js"];
+      const { albums, heroSlides } = win.__modules["catalog.js"];
+      const interior = doc.querySelector(".stage-book.active .interior")?.src;
+      for (const slide of [...heroSlides, ...albums.flatMap(a => a.heroSlides)]) {
+        if (slide.src !== interior) assert.equal(isDecoded(slide.src), false, slide.id);
+      }
+      win.scrollTo({ top: 0 });
+      intersect(doc.querySelector(".hero, .album-hero"), 1);
+      assert.ok(doc.querySelector(".slides img"));
+      assert.deepEqual(errors, []);
+    }
+    await paused.wait(0); // Flush image load callbacks before clearing their timers.
+  } finally {
+    for (const app of apps) app.cleanup();
+  }
+});
+
+test("album entry warms only the intended cover, resume link or thumbnail", async () => {
+  const { win, doc, wait, MiniEvent, cleanup, errors } = await bootQuietApp({
+    initialUrl: "http://127.0.0.1:4180/journeys/japan/#spread-12",
+    mutateCatalog: () => localStorage.setItem("japan-reading", JSON.stringify({ position: 8, seen: [8], count: 53 })),
+  });
+  try {
+    const pages = win.__modules["catalog.js"].albums.find(a => a.slug === "japan").pages;
+    const decoded = n => win.__modules["shared.js"].isDecoded(pages[n].src);
+    doc.querySelector("#spread-12").dispatchEvent(new MiniEvent("focusin"));
+    await wait(180);
+    assert.deepEqual([0, 1, 8, 12].map(decoded), [false, false, false, false]);
+    doc.querySelector(".resume").dispatchEvent(new MiniEvent("focusin"));
+    await wait(10);
+    assert.deepEqual([0, 1, 8].map(decoded), [false, false, true]);
+    const tile = doc.querySelector("#spread-12");
+    tile.dispatchEvent(new MiniEvent("pointerover", { pointerType: "mouse" }));
+    tile.dispatchEvent(new MiniEvent("pointerout", { pointerType: "mouse" }));
+    await wait(115);
+    assert.equal(decoded(12), false);
+    tile.dispatchEvent(new MiniEvent("pointerover", { pointerType: "mouse" }));
+    await wait(115);
+    assert.equal(decoded(12), true);
+    doc.querySelector(".start a").dispatchEvent(new MiniEvent("focusin"));
+    await wait(10);
+    assert.deepEqual([0, 1].map(decoded), [true, false]);
+    assert.deepEqual(errors, []);
+  } finally {
+    cleanup();
+  }
+});
+
+test("viewer limits prefetch after a deep link, while hidden and under data saving", async () => {
+  for (const connection of [{}, { saveData: true }, { effectiveType: "3g" }]) {
+    const { win, doc, MiniEvent, wait, cleanup, errors } = await bootQuietApp({
+      initialUrl: "http://127.0.0.1:4180/journeys/japan/view/#12",
+      connection,
+    });
+    try {
+      const pages = win.__modules["catalog.js"].albums.find(a => a.slug === "japan").pages;
+      const decoded = n => win.__modules["shared.js"].isDecoded(pages[n].src);
+      const turn = () => win.dispatchEvent(new MiniEvent("keydown", { key: "ArrowRight" }));
+      assert.deepEqual([11, 12, 13, 14].map(decoded), [false, true, true, false]);
+      doc.hidden = true;
+      doc.dispatchEvent(new MiniEvent("visibilitychange"));
+      turn();
+      await wait(10);
+      assert.equal(decoded(14), false);
+      doc.hidden = false;
+      doc.dispatchEvent(new MiniEvent("visibilitychange"));
+      await wait(10);
+      assert.deepEqual([14, 15].map(decoded), [true, false]);
+      turn();
+      await wait(10);
+      assert.equal(decoded(15), true);
+      assert.equal(decoded(16), !connection.saveData && !connection.effectiveType);
+      assert.deepEqual(errors, []);
+    } finally {
+      cleanup();
+    }
   }
 });
