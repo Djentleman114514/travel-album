@@ -188,8 +188,13 @@ test("journeys retain the approved order, Q90 WebP spreads, responsive variants 
   const { heroSlides } = await import("./site/quiet/catalog.js");
   assert.equal(heroPhotos.length, 18);
   assert.ok(heroPhotos.some(item => item.album === "japan") && heroPhotos.some(item => item.album === "singapore"));
-  assert.deepEqual(heroSlides.map(({ id, album }) => ({ id, album })), heroPhotos);
-  for (const slide of heroSlides) {
+  const campusSlides = albums.find(book => book.slug === "scu").heroSlides;
+  assert.equal(campusSlides.length, 6);
+  assert.deepEqual(heroSlides.filter(slide => slide.album === "scu"), campusSlides);
+  assert.equal(new Set(heroSlides.map(slide => slide.id)).size, 24);
+  const travelSlides = heroSlides.filter(slide => slide.album !== "scu");
+  assert.deepEqual(travelSlides.map(({ id, album }) => ({ id, album })), heroPhotos);
+  for (const slide of travelSlides) {
     for (const variant of [slide.src, slide.mobile]) {
       assert.ok(variant.startsWith("/art/hero-"), `expected hashed /art/hero-* asset, got ${variant}`);
       assert.ok(clean(variant).endsWith(".webp") && versioned(variant), `expected hashed WebP hero URL, got ${variant}`);
@@ -2015,6 +2020,9 @@ test("first-screen resource optimizations prune CJK fonts, preload random heroes
   // 3. Mid-tier 1440w hero variants & Vercel edge/immutable headers
   const { albums, heroSlides } = await import("./site/quiet/catalog.js");
   assert.ok(heroSlides.every(slide => slide.mid && slide.mid.startsWith("/art/hero-") && slide.mid.includes("-w.")));
+  for (const slide of heroSlides) {
+    assert.ok(homeHtml.includes(JSON.stringify([slide.id, slide.src, slide.mobile, slide.mid])), `Missing preload candidate ${slide.id}`);
+  }
   for (const slide of [heroSlides[0], albums[0].heroSlides[0]]) {
     const fullBytes = await readFile(built(slide.src));
     const midBytes = await readFile(built(slide.mid));

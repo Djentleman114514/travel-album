@@ -1,3 +1,6 @@
+// Reuse these albums' published intro photos on the homepage.
+export const homeHeroAlbums = ["scu"];
+
 export const heroPhotos = [
   { id: "japan-coastal-crossing", album: "japan" },
   { id: "singapore-strait-sunset", album: "singapore" },

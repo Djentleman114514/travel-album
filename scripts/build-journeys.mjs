@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { dirname, join, resolve, sep } from "node:path";
 import { runInNewContext } from "node:vm";
 import sharp from "sharp";
-import { books, heroPhotos, sortJourneys } from "../homepage/books.js";
+import { books, heroPhotos, homeHeroAlbums, sortJourneys } from "../homepage/books.js";
 import { books as editions } from "../japan/src/books.js";
 
 const hashBytes = buffer => createHash("sha256").update(buffer).digest("hex").slice(0, 8);
@@ -612,6 +612,12 @@ export async function buildJourneys(root, site) {
     if (source.base) {
       writeFileSync(join(site, source.base, "index.html"),
         `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${book.reader}"><a href="${book.reader}">打开相册</a>\n`);
+    }
+  }
+  for (const album of albums) {
+    if (!homeHeroAlbums.includes(album.slug)) continue;
+    for (const slide of album.heroSlides) {
+      if (!heroSlides.some(item => item.id === slide.id)) heroSlides.push(slide);
     }
   }
   const destinations = albums.map(({ id, reader }) => [id, reader]);

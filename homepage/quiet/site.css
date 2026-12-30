@@ -59,10 +59,10 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
   content: ""; z-index: -1;
   background: linear-gradient(#090908a8, #09090844 35%, #09090844 60%, #090908be);
 }
-.signature { display: flex; flex-direction: column-reverse; align-items: center; text-align: center; position: relative; padding: 55px 0; }
-.signature::before {
-  content: ""; position: absolute; inset: -34% -42%; z-index: -1; pointer-events: none;
-  background: radial-gradient(ellipse 50% 44%, rgb(11 11 10 / .56) 14%, rgb(11 11 10 / .26) 52%, transparent 78%);
+.hero::before { background: linear-gradient(#090908a8, #09090859 38%, #09090859 58%, #090908be); }
+.signature {
+  display: flex; flex-direction: column-reverse; align-items: center; text-align: center; position: relative; padding: 55px 0;
+  text-shadow: 0 1px 3px rgb(0 0 0 / .25);
 }
 .signature strong {
   display: flex; align-items: center; justify-content: center; font-weight: 600;
