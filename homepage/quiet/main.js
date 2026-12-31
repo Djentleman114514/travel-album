@@ -152,6 +152,7 @@ function startHeroSlideshow({
     const img = new Image();
     img.alt = "";
     img.decoding = "async";
+    if (slide.id) img.dataset.slide = slide.id;
     if (firstSlide) img.fetchPriority = "high";
     img.onload = img.onerror = schedule;
     if (decorateImage) decorateImage(img, slide, firstSlide);
@@ -816,7 +817,6 @@ function albumPage(route, { signal, restoredState, initialSlide } = {}) {
     initialSlide,
     decorateImage(img, slide, firstSlide) {
       img.className = firstSlide ? "feature initial" : "feature";
-      if (slide.id) img.dataset.slide = slide.id;
       if (book.featurePosition) img.style.objectPosition = book.featurePosition;
       if (firstSlide) img.alt = book.featurePage.title;
     },

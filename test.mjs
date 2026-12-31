@@ -91,6 +91,30 @@ test("Japan keeps the photo layouts and published spreads in reading order", asy
 
 const deployed = new URL("site/", import.meta.url);
 const built = path => new URL(path.replace(/^\//, ""), deployed);
+const scuCount = 36;
+
+test("SCU keeps the stair photograph uncaptioned between the window and bridge in Dusk", async () => {
+  const readScu = async file => JSON.parse(await readFile(new URL("albums/scu/" + file, import.meta.url), "utf8"));
+  const layouts = await readScu("layouts.json");
+  const { captions } = await readScu("copy.json");
+  const { albums } = await import("./site/quiet/catalog.js");
+  const book = albums.find(album => album.slug === "scu");
+  assert.equal(book.count, scuCount);
+  assert.deepEqual(book.pages.slice(27).map(page => page.id), [
+    "rooftops", "sunlight", "stair-rail", "reflection", "afterglow", "lake", "lake-canopy", "lamps", "avenue", "closing",
+  ]);
+  for (const [offset, index] of [36, 29, 30, 31, 32, 33, 34, 35].entries()) {
+    const page = book.pages[29 + offset];
+    assert.ok(page.mobile.startsWith(`/art/scu-${index}-m.`));
+    assert.ok(page.thumb.startsWith(`/art/scu-${index}-t.`));
+  }
+  const photo = "IMG20261231172308_20261231172829.png";
+  assert.deepEqual(layouts["stair-rail"], [[photo, 0, 0, 1536, 1024]]);
+  assert.ok(!captions[photo]);
+  const files = ["front", ...book.pages.slice(1).map(page => page.id)].flatMap(id => layouts[id].map(([file]) => file));
+  assert.equal(files.length, 46);
+  assert.equal(new Set(files).size, files.length);
+});
 
 test("each journey opens its configured feature and accounts for its covers", async () => {
   const { albums } = await import("./site/quiet/catalog.js");
@@ -190,9 +214,15 @@ test("journeys retain the approved order, Q90 WebP spreads, responsive variants 
   assert.equal(heroPhotos.length, 18);
   assert.ok(heroPhotos.some(item => item.album === "japan") && heroPhotos.some(item => item.album === "singapore"));
   const campusSlides = albums.find(book => book.slug === "scu").heroSlides;
-  assert.equal(campusSlides.length, 6);
+  assert.equal(campusSlides.length, 7);
+  const stairSlide = campusSlides.find(slide => slide.id === "scu-stair-rail");
+  assert.ok(stairSlide);
+  const stairHero = await readFile(new URL("albums/scu/hero/stair-rail.webp", import.meta.url));
+  assert.ok(stairHero.equals(await readFile(built(stairSlide.src))));
+  const { width, height } = await sharp(stairHero).metadata();
+  assert.deepEqual([width, height], [1920, 1080]);
   assert.deepEqual(heroSlides.filter(slide => slide.album === "scu"), campusSlides);
-  assert.equal(new Set(heroSlides.map(slide => slide.id)).size, 24);
+  assert.equal(new Set(heroSlides.map(slide => slide.id)).size, 25);
   const travelSlides = heroSlides.filter(slide => slide.album !== "scu");
   assert.deepEqual(travelSlides.map(({ id, album }) => ({ id, album })), heroPhotos);
   for (const slide of travelSlides) {
@@ -1300,6 +1330,28 @@ test("opening a book uses its landscape original photo for the transition and al
   }
 });
 
+test("home and SCU use the same stair photo and portrait framing on first load", async () => {
+  const css = await readFile(built("quiet/site.css"), "utf8");
+  assert.match(css, /\.slides img\[data-slide="scu-stair-rail"\]\s*\{\s*object-position:\s*78% center/);
+  for (const path of ["/", "/journeys/scu/"]) {
+    const { win, doc, cleanup } = await bootQuietApp({
+      initialUrl: "http://127.0.0.1:4180" + path,
+      mutateCatalog: () => {
+        const key = location.pathname === "/" ? "last-hero-photo" : "last-hero-photo-scu";
+        window.__QUIET_HERO__ = { key, id: "scu-stair-rail" };
+      },
+    });
+    try {
+      const photo = win.__modules["catalog.js"].heroSlides.find(slide => slide.id === "scu-stair-rail");
+      const image = doc.querySelector(".slides img");
+      assert.equal(image.dataset.slide, photo.id);
+      assert.equal(image.src, photo.src);
+    } finally {
+      cleanup();
+    }
+  }
+});
+
 test("each album intro shuffles and auto-rotates its own landscape photos without adjacent repeats", async () => {
   for (const slug of ["japan", "singapore", "scu"]) {
     const { win, doc, MiniEvent, wait, errors, cleanup } = await bootQuietApp({
@@ -1446,7 +1498,7 @@ test("regression #4: homepage hero auto-rotates original photos without captions
   }
 });
 
-for (const [slug, count] of [["scu", 35], ["japan", 53], ["singapore", 23]]) {
+for (const [slug, count] of [["scu", scuCount], ["japan", 53], ["singapore", 23]]) {
   test(`${slug} keeps the page counter in sync with the manual scrubber`, async () => {
     const { win, doc, MiniEvent, click, wait, errors, cleanup } = await bootQuietApp({
       initialUrl: `http://127.0.0.1:4180/journeys/${slug}/view/#10`,
@@ -1518,7 +1570,7 @@ test("the side counter rolls without a floating bar or reserved control space", 
     slider.onpointermove({ clientX: 11, clientY: 400 });
     assert.equal(doc.querySelector(".preview small").textContent, "01");
     slider.onpointermove({ clientX: 11, clientY: 0 });
-    assert.equal(doc.querySelector(".preview small").textContent, "35");
+    assert.equal(doc.querySelector(".preview small").textContent, String(scuCount));
   } finally {
     cleanup();
   }
@@ -1526,7 +1578,7 @@ test("the side counter rolls without a floating bar or reserved control space", 
 
 test("chapter indexes cover each printed spread once and return focus after jumps and dismissal", async () => {
   for (const [slug, starts, current, name] of [
-    ["scu", [1, 2, 3, 12, 17, 22, 27, 35], 11, "隙 · In Between"],
+    ["scu", [1, 2, 3, 12, 17, 22, 27, scuCount], 11, "隙 · In Between"],
     ["japan", [1, 29, 37], 34, "君の名は。"],
     ["singapore", [1, 7, 11, 14, 19], 13, "Palms toward Sultan Mosque"],
   ]) {
@@ -1588,9 +1640,9 @@ test("reduced motion lands directly on the selected tab, progress and 09 ↔ 10 
     assert.deepEqual(digits(), [0, 9]);
     win.dispatchEvent(new MiniEvent("keydown", { key: "ArrowRight" }));
     assert.deepEqual(digits(), [1, 0]);
-    assert.equal(doc.querySelector(".percent").textContent, "29%");
+    assert.equal(doc.querySelector(".percent").textContent, Math.round(1000 / scuCount) + "%");
     const ratio = Number(doc.querySelector(".hud").style.getPropertyValue("--progress"));
-    assert.ok(Math.abs(ratio - 10 / 35) < 1e-6);
+    assert.ok(Math.abs(ratio - 10 / scuCount) < 1e-6);
     win.dispatchEvent(new MiniEvent("keydown", { key: "ArrowLeft" }));
     assert.deepEqual(digits(), [0, 9]);
     await win.__modules["main.js"].navigate("/");
@@ -1616,16 +1668,15 @@ test("SCU preserves previous five-chapter samples' reading positions and leaves 
       "tilt", "waterbird", "blossom", "speaker", "clock", "jacaranda", "cloud", "ginkgo",
       "railing", "bridge", "leaves", "rooftops", "sunlight", "reflection", "lake", "lamps", "closing",
     ];
-    assert.deepEqual(Array.from(book.pages.slice(31), page => page.id),
-      ["lake", "lake-canopy", "lamps", "avenue", "closing"]);
-    const sample34 = book.pages.slice(1).filter(page => page.id !== "lake-canopy").map(page => page.id);
-    for (const ids of [Array.from(sample34), sample31, sample25, sample25.filter(id => id !== "waterbird")]) {
+    const sample35 = Array.from(book.pages.slice(1), page => page.id).filter(id => id !== "stair-rail");
+    const sample34 = sample35.filter(id => id !== "lake-canopy");
+    for (const ids of [sample35, sample34, sample31, sample25, sample25.filter(id => id !== "waterbird")]) {
       const count = ids.length;
       const seen = ids.map((_, i) => i + 1);
       for (let position = 0; position <= count + 1; position++) {
         win.localStorage.setItem("scu-reading", JSON.stringify({ count, position, seen }));
         const record = saved(book);
-        assert.equal(record.count, 35);
+        assert.equal(record.count, scuCount);
         if (position > 0 && position <= count) {
           assert.equal(book.pages[record.position].id, ids[position - 1]);
         } else {
@@ -1636,7 +1687,7 @@ test("SCU preserves previous five-chapter samples' reading positions and leaves 
       }
     }
     win.localStorage.setItem("scu-reading", JSON.stringify({ count: 34, position: 35, seen: [1, 34] }));
-    assert.equal(saved(book).position, 35, "saved back-cover position clamps to the final spread once back cover is removed");
+    assert.equal(saved(book).position, scuCount, "saved back-cover position clamps to the final spread once back cover is removed");
   } finally {
     cleanup();
   }
@@ -1821,7 +1872,7 @@ test("standard albums/<slug>/album.json builds, versions, routes and renders wit
 
 test("turning past the last page of every album closes the physical book onto its own journeys slot", async () => {
   for (const [slug, lastPage, hasBackCover, expectedStatus] of [
-    ["scu", 35, false, "第 35 跨，共 35 跨"],
+    ["scu", scuCount, false, `第 ${scuCount} 跨，共 ${scuCount} 跨`],
     ["japan", 54, true, "封底"],
     ["singapore", 24, true, "封底"],
   ]) {
@@ -1839,7 +1890,7 @@ test("turning past the last page of every album closes the physical book onto it
       assert.equal(doc.querySelectorAll(".covers button").length, hasBackCover ? 2 : 1);
       assert.equal(doc.querySelector(".panel .following")?.getAttribute("href"), "/#journeys");
       if (slug === "scu") {
-        assert.equal(doc.querySelectorAll(".numbers button").length, 35);
+        assert.equal(doc.querySelectorAll(".numbers button").length, scuCount);
       }
 
       const startTransition = doc.startViewTransition;
@@ -1918,7 +1969,7 @@ test("book-closing return keeps the finished album selected under reduced motion
   }
 
   const noVtApp = await bootQuietApp({
-    initialUrl: "http://127.0.0.1:4180/journeys/scu/view/#35",
+    initialUrl: `http://127.0.0.1:4180/journeys/scu/view/#${scuCount}`,
     viewTransitions: false,
   });
   try {
@@ -1929,7 +1980,7 @@ test("book-closing return keeps the finished album selected under reduced motion
     const bookEl = noVtApp.doc.querySelector("#scu .open-book");
     assert.equal(noVtApp.doc.querySelector(".catalog-item.active")?.dataset.slug, "scu");
     assert.equal(bookEl.classList.contains("is-closing"), true, "non-VT browsers still run the 3D cover-closing fold");
-    assert.equal(bookEl.querySelector(".leaf-spread").src, scu.pages[35].src);
+    assert.equal(bookEl.querySelector(".leaf-spread").src, scu.pages[scuCount].src);
     await noVtApp.wait(760);
     assert.equal(bookEl.classList.contains("is-closing"), false);
     assert.ok(heroSources.has(bookEl.querySelector(".interior").src));
@@ -1952,7 +2003,7 @@ test("viewer directory drawer stays collapsed by default across desktop viewport
     const stage = doc.querySelector(".stage");
     assert.equal(app.classList.contains("drawer"), false, "drawer must start closed");
     assert.equal(stage.inert, false);
-    assert.equal(doc.querySelector(".page-count").getAttribute("aria-label"), "第 5 跨，共 35 跨");
+    assert.equal(doc.querySelector(".page-count").getAttribute("aria-label"), `第 5 跨，共 ${scuCount} 跨`);
     click(doc.querySelector(".rail .menu"));
     assert.equal(app.classList.contains("drawer"), true, "clicking menu opens drawer");
     assert.equal(stage.inert, true);
@@ -1987,8 +2038,8 @@ test("album intros use SCU life for SCU and omit year and spread count across al
       assert.equal(doc.querySelector(".next-journey")?.getAttribute("href"), "/#journeys");
       assert.doesNotMatch(doc.querySelector(".next-journey")?.textContent || "", /Next journey/i);
       if (slug === "scu") {
-        assert.equal(doc.querySelectorAll("#contents .tile").length, 35);
-        assert.ok(doc.querySelector("#spread-35"));
+        assert.equal(doc.querySelectorAll("#contents .tile").length, scuCount);
+        assert.ok(doc.querySelector("#spread-" + scuCount));
       }
       assert.deepEqual(errors, []);
     } finally {
@@ -2046,6 +2097,9 @@ test("first-screen resource optimizations prune CJK fonts, preload random heroes
   assert.ok(heroSlides.every(slide => slide.mid && slide.mid.startsWith("/art/hero-") && slide.mid.includes("-w.")));
   for (const slide of heroSlides) {
     assert.ok(homeHtml.includes(JSON.stringify([slide.id, slide.src, slide.mobile, slide.mid])), `Missing preload candidate ${slide.id}`);
+  }
+  for (const slide of albums.find(book => book.slug === "scu").heroSlides) {
+    assert.ok(scuIntroHtml.includes(JSON.stringify([slide.id, slide.src, slide.mobile, slide.mid])), `Missing SCU preload candidate ${slide.id}`);
   }
   for (const slide of [heroSlides[0], albums[0].heroSlides[0]]) {
     const fullBytes = await readFile(built(slide.src));

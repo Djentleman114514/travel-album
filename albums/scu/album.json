@@ -26,6 +26,10 @@
       "file": "hero/cloud.webp"
     },
     {
+      "id": "scu-stair-rail",
+      "file": "hero/stair-rail.webp"
+    },
+    {
       "id": "scu-lake",
       "file": "hero/lake.webp"
     },
@@ -180,37 +184,50 @@
       "file": "spreads/sunlight.webp"
     },
     {
+      "id": "stair-rail",
+      "assetIndex": 36,
+      "title": "楼梯扶手",
+      "file": "spreads/stair-rail.webp"
+    },
+    {
       "id": "reflection",
+      "assetIndex": 29,
       "title": "桥面与桥下",
       "file": "spreads/reflection.webp"
     },
     {
       "id": "afterglow",
+      "assetIndex": 30,
       "title": "云隙晚照",
       "file": "spreads/afterglow.webp"
     },
     {
       "id": "lake",
+      "assetIndex": 31,
       "title": "湖面",
       "file": "spreads/lake.webp"
     },
     {
       "id": "lake-canopy",
+      "assetIndex": 32,
       "title": "树影映晚霞",
       "file": "spreads/lake-canopy.webp"
     },
     {
       "id": "lamps",
+      "assetIndex": 33,
       "title": "路灯",
       "file": "spreads/lamps.webp"
     },
     {
       "id": "avenue",
+      "assetIndex": 34,
       "title": "街灯与车流",
       "file": "spreads/avenue.webp"
     },
     {
       "id": "closing",
+      "assetIndex": 35,
       "title": "致谢",
       "file": "spreads/closing.webp"
     }

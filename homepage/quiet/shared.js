@@ -163,9 +163,10 @@ export function saved(book) {
     if (Array.isArray(value?.seen)) {
       const count = book.count;
       const oldCount = value.count || 22;
-      if (book.slug === "scu" && count === 35 && [24, 25, 31, 34].includes(oldCount)) {
+      if (book.slug === "scu" && count === 36 && [24, 25, 31, 34, 35].includes(oldCount)) {
         // Exclude additions since the saved edition, preserving original spread IDs.
-        const added = new Set(["lake-canopy"]);
+        const added = new Set(["stair-rail"]);
+        if (oldCount <= 34) added.add("lake-canopy");
         if (oldCount <= 31) {
           for (const id of ["windows", "walkway", "avenue"]) added.add(id);
         }

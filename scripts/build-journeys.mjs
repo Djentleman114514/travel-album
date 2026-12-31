@@ -103,6 +103,7 @@ function loadStandardAlbum(albumsDir, folder) {
     throw new Error(`Album "${slug}" must define at least one spread in ${manifestPath}`);
   }
   const seenIds = new Set();
+  const assetIndexes = new Set();
   const spreads = raw.spreads.map((spread, index) => {
     if (!spread || typeof spread.id !== "string" || !spread.id.trim()) {
       throw new Error(`Spread #${index + 1} in ${manifestPath} is missing "id"`);
@@ -118,7 +119,13 @@ function loadStandardAlbum(albumsDir, folder) {
     if (typeof file !== "string" || !file.trim()) {
       throw new Error(`Spread "${spread.id}" in ${manifestPath} is missing "file"`);
     }
-    return { id: spread.id, title: spread.title, file };
+    // Keep published mobile and thumbnail URLs stable when a spread moves.
+    const assetIndex = spread.assetIndex ?? index + 1;
+    if (!Number.isInteger(assetIndex) || assetIndex < 1 || assetIndex > raw.spreads.length || assetIndexes.has(assetIndex)) {
+      throw new Error(`Invalid or duplicate assetIndex for spread "${spread.id}" in ${manifestPath}`);
+    }
+    assetIndexes.add(assetIndex);
+    return { id: spread.id, title: spread.title, file, assetIndex };
   });
   const feature = raw.feature || spreads[0].id;
   if (!seenIds.has(feature)) {
@@ -437,8 +444,9 @@ async function pagesFor(book, source, site) {
       sharp(sourcePath).resize({ height: 640 }).webp({ quality: 88, effort: 6 }).toBuffer(),
       sharp(sourcePath).resize({ height: 360 }).webp({ quality: 83, effort: 4 }).toBuffer(),
     ]);
-    page.mobile = writeHashedArt(site, `${book.slug}-${i}-m`, mobileBuffer);
-    page.thumb = writeHashedArt(site, `${book.slug}-${i}-t`, thumbBuffer);
+    const assetIndex = source.kind === "standard" && page.id ? edition.spreads[i - 1].assetIndex : i;
+    page.mobile = writeHashedArt(site, `${book.slug}-${assetIndex}-m`, mobileBuffer);
+    page.thumb = writeHashedArt(site, `${book.slug}-${assetIndex}-t`, thumbBuffer);
   }));
   return pages;
 }

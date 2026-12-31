@@ -203,6 +203,7 @@ const heroSources = {
   "scu-glass": "IMG20260331182942.png",
   "scu-jacaranda": "blue.png",
   "scu-cloud": "IMG_20260729_203444.png",
+  "scu-stair-rail": "IMG20261231172308_20261231172829.png",
   "scu-lake": "IMG20260608195925.png",
   "scu-lamps": "IMG20260917192530.png",
   "scu-closing": "IMG20260114185100.png",

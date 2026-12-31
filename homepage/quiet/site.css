@@ -535,6 +535,8 @@ footer::after { content: ""; position: absolute; inset: 132px var(--gutter) auto
   .tile em { font-size: 17px; }
 }
 @media (max-width: 700px) and (orientation: portrait) {
+  /* Keep the sun in frame on both heroes, overriding the album's inline focal point. */
+  .slides img[data-slide="scu-stair-rail"] { object-position: 78% center !important; }
   .topbar { height: 74px; }
   .hero .scroll { bottom: max(3svh, 18px); }
   .signature b { font-size: 18vw; }
